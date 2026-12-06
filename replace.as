@@ -1,0 +1,497 @@
+class MaterialPiece
+{
+    string kind;
+    double x, y, z;
+    double pitch, yaw, roll;
+    double sx, sy, sz;
+}
+
+array<int> undoMaterialPieces;
+array<int> undoMaterialKnownPieces;
+array<MaterialPiece> undoMaterialPoses;
+string undoMaterialBefore, undoMaterialAfter;
+int undoMaterialMap, undoMaterialHistory;
+bool undoMaterialAvailable;
+double nextUndoAvailabilityCheck;
+
+bool IsMaterialPieceClass(const string &in kind)
+{
+    return kind.findFirst("BP_Ramp_") == 0 || kind.findFirst("BP_Prim_") == 0 ||
+           kind.findFirst("BP_Track_") == 0 || kind.findFirst("BP_Pipe_") == 0 ||
+           kind.findFirst("Bevel_Rail") == 0 || kind == "MP_FlatGlassPlane_C";
+}
+
+bool ReadMaterialPiece(int id, MaterialPiece@ piece)
+{
+    piece.kind = Editor::PieceClass(id);
+    // Gameplay objects and links to other actors do not survive a prefab round trip.
+    return IsMaterialPieceClass(piece.kind) && Editor::GetLocation(id, piece.x, piece.y, piece.z) &&
+           Editor::GetRotation(id, piece.pitch, piece.yaw, piece.roll) &&
+           Editor::GetScale(id, piece.sx, piece.sy, piece.sz);
+}
+
+bool ReadReplacementPieces(const array<int> &in ids, array<MaterialPiece> &out pieces)
+{
+    pieces.resize(ids.length());
+    for (uint i = 0; i < ids.length(); i++)
+        if (!ReadMaterialPiece(ids[i], pieces[i])) return false;
+    return true;
+}
+
+int MaterialItemEnd(const string &in data, int start)
+{
+    bool quoted = false;
+    int depth = 0;
+    for (uint i = uint(start); i < data.length(); i++)
+    {
+        uint8 ch = data[i];
+        if (quoted)
+        {
+            if (ch == 92) i++;
+            else if (ch == 34) quoted = false;
+        }
+        else if (ch == 34) quoted = true;
+        else if (ch == 123) depth++;
+        else if (ch == 125 && --depth == 0) return int(i);
+    }
+    return -1;
+}
+
+void DeleteMaterialPieces(const array<int> &in ids)
+{
+    array<string> noClasses;
+    array<double> noTransforms;
+    Editor::ReplacePieces(ids, noClasses, noTransforms, false);
+}
+
+bool SelectExportPair(int original, int helper)
+{
+    array<int> pair = {original, helper};
+    Editor::Select(pair);
+    array<int>@ selected = Editor::Selection();
+    return selected.length() == 2 && selected.find(original) >= 0 && selected.find(helper) >= 0;
+}
+
+string ExportSingleMaterialPiece(const string &in name, int original, const MaterialPiece &in piece)
+{
+    // The host exports at least two pieces. Borrow a different class for export only, then
+    // discard its record. Two identical records let the host place the requested piece.
+    array<int>@ mapPieces = Editor::Pieces();
+    int helper = -1;
+    for (uint i = 0; i < mapPieces.length(); i++)
+    {
+        string other = Editor::PieceClass(mapPieces[i]);
+        if (other == piece.kind || !IsMaterialPieceClass(other) ||
+            !SelectExportPair(original, mapPieces[i])) continue;
+        helper = mapPieces[i];
+        break;
+    }
+    array<int> originalOnly = {original};
+    array<int>@ temporary;
+    if (helper < 0)
+    {
+        string path = "/Game/LevelEditor/PackageAssets/MultiplayerLevelEditor/ExampleObjects/BallestPieces/";
+        string asset = piece.kind == "BP_Prim_Cube_C" ? "BP_Ramp_Kicker1_Short" : "BP_Prim_Cube";
+        array<string> classes = {path + asset + "." + asset + "_C"};
+        array<double> transform = {piece.x, piece.y, piece.z, 0, 0, 0, 1, 1, 1};
+        @temporary = Editor::SpawnPieces(classes, transform, false);
+        if (temporary.length() == 1 && SelectExportPair(original, temporary[0])) helper = temporary[0];
+    }
+    string reply;
+    bool saved = helper >= 0 && Prefabs::Save(name, false, reply);
+    if (temporary !is null && temporary.length() != 0)
+    {
+        DeleteMaterialPieces(temporary);
+        array<int>@ remaining = Editor::Pieces();
+        for (uint i = 0; i < temporary.length(); i++)
+            if (remaining.find(temporary[i]) >= 0)
+            {
+                if (saved) FinishTemporaryPrefab(name, "The temporary reference piece couldn’t be removed.");
+                else materialStatus.text = "The temporary reference piece couldn’t be removed.";
+                Editor::Select(temporary);
+                return "";
+            }
+    }
+    Editor::Select(originalOnly);
+    if (!saved)
+    {
+        materialStatus.text = reply == "The prefab file could not be saved." ?
+            "Couldn’t save the temporary prefab. Check that Ballest can write to its save folder." :
+            "Couldn’t read the selected piece for replacement.";
+        if (reply != "") Log::Info(reply);
+        return "";
+    }
+
+    string data = Prefabs::Read(name);
+    int field = data.findFirst("\"items\"");
+    int list = field < 0 ? -1 : data.findFirst("[", field);
+    if (list >= 0 && Json::Count(data, "items") == 2)
+    {
+        int first = data.findFirst("{", list);
+        int firstEnd = first < 0 ? -1 : MaterialItemEnd(data, first);
+        int second = firstEnd < 0 ? -1 : data.findFirst("{", firstEnd + 1);
+        int secondEnd = second < 0 ? -1 : MaterialItemEnd(data, second);
+        string firstClass = Json::String(data, "items.0.class");
+        string secondClass = Json::String(data, "items.1.class");
+        bool useFirst = firstClass.substr(firstClass.findLast(".") + 1) == piece.kind;
+        bool useSecond = secondClass.substr(secondClass.findLast(".") + 1) == piece.kind;
+        if (secondEnd >= 0 && useFirst != useSecond)
+        {
+            string item = useFirst ? data.substr(first, firstEnd + 1 - first) :
+                                     data.substr(second, secondEnd + 1 - second);
+            // With a single target the prefab origin can sit on the piece's own pivot.
+            int location = item.findFirst("\"location\"");
+            int coordinates = location < 0 ? -1 : item.findFirst("[", location);
+            int coordinatesEnd = coordinates < 0 ? -1 : item.findFirst("]", coordinates);
+            if (coordinatesEnd >= 0)
+            {
+                item = item.substr(0, coordinates + 1) + "0,0,0" + item.substr(coordinatesEnd);
+                return data.substr(0, list + 1) + item + "," + item + data.substr(secondEnd + 1);
+            }
+        }
+    }
+    FinishTemporaryPrefab(name, "Couldn’t isolate the selected piece for replacement.");
+    return "";
+}
+
+double AngleDifference(double left, double right)
+{
+    double difference = Math::abs(left - right) % 360.0;
+    return difference > 180.0 ? 360.0 - difference : difference;
+}
+
+bool SameMaterialPose(const MaterialPiece &in original, const MaterialPiece &in copy,
+                      double dx, double dy, double dz)
+{
+    return copy.kind == original.kind &&
+           Math::abs(copy.x + dx - original.x) <= .05 && Math::abs(copy.y + dy - original.y) <= .05 &&
+           Math::abs(copy.z + dz - original.z) <= .05 &&
+           AngleDifference(copy.pitch, original.pitch) <= .05 && AngleDifference(copy.yaw, original.yaw) <= .05 &&
+           AngleDifference(copy.roll, original.roll) <= .05 &&
+           Math::abs(copy.sx - original.sx) <= .0001 && Math::abs(copy.sy - original.sy) <= .0001 &&
+           Math::abs(copy.sz - original.sz) <= .0001;
+}
+
+bool SameMaterialLayout(const array<MaterialPiece> &in originals, const array<MaterialPiece> &in copies,
+                        double dx, double dy, double dz)
+{
+    array<bool> matched(copies.length(), false);
+    for (uint i = 0; i < originals.length(); i++)
+    {
+        bool found = false;
+        for (uint j = 0; j < copies.length(); j++)
+        {
+            if (matched[j] || !SameMaterialPose(originals[i], copies[j], dx, dy, dz)) continue;
+            matched[j] = true;
+            found = true;
+            break;
+        }
+        if (!found) return false;
+    }
+    return true;
+}
+
+void FinishTemporaryPrefab(const string &in name, const string &in status)
+{
+    string reply;
+    bool removed = Prefabs::Delete(name, reply);
+    materialStatus.text = removed ? status : status + " A temporary prefab remains: " + name + ".";
+    if (!removed) Log::Info(reply);
+}
+
+string ReadPlacedSnapshot(const string &in name, uint count)
+{
+    string reply;
+    if (!Prefabs::Save(name, true, reply))
+    {
+        Log::Info(reply);
+        return "";
+    }
+    string data = Prefabs::Read(name);
+    return Json::Count(data, "items") == int(count) ? data : "";
+}
+
+bool VerifyPlacedFinish(const string &in data, const string &in finish, uint count)
+{
+    if (data == "") return false;
+    for (uint i = 0; i < count; i++)
+    {
+        string item = "items." + i + ".meshes";
+        int meshes = Json::Count(data, item);
+        bool hasFinish = false;
+        for (int j = 0; j < meshes; j++)
+        {
+            string field = item + "." + j + ".materials";
+            int slots = Json::Count(data, field);
+            for (int k = 0; k < slots; k++)
+            {
+                string material = Json::String(data, field + "." + k);
+                if (material == "") continue;
+                if (material != finish) return false;
+                hasFinish = true;
+            }
+        }
+        if (!hasFinish) return false;
+    }
+    return true;
+}
+
+void CancelMaterialReplacement(const array<int> &in originals, const array<int> &in spawned,
+                               const string &in prefab, const string &in reason)
+{
+    array<int> discard;
+    for (uint i = 0; i < spawned.length(); i++)
+        if (originals.find(spawned[i]) < 0) discard.insertLast(spawned[i]);
+    if (!discard.isEmpty()) DeleteMaterialPieces(discard);
+    array<int>@ remaining = Editor::Pieces();
+    for (uint i = 0; i < discard.length(); i++)
+        if (remaining.find(discard[i]) >= 0)
+        {
+            FinishTemporaryPrefab(prefab, reason + " The originals are intact, and some new copies remain.");
+            return;
+        }
+    Editor::Select(originals);
+    FinishTemporaryPrefab(prefab, reason + " The originals are still in place.");
+}
+
+bool AlignMaterialPieces(const array<int> &in originals, const array<MaterialPiece> &in targets,
+                         const array<int> &in spawned)
+{
+    array<MaterialPiece> copies;
+    if (spawned.length() != targets.length() || !ReadReplacementPieces(spawned, copies))
+        return false;
+    double dx = 0, dy = 0, dz = 0;
+    for (uint i = 0; i < copies.length(); i++)
+    {
+        dx += targets[i].x - copies[i].x;
+        dy += targets[i].y - copies[i].y;
+        dz += targets[i].z - copies[i].z;
+    }
+    dx /= copies.length();
+    dy /= copies.length();
+    dz /= copies.length();
+    if (!SameMaterialLayout(targets, copies, dx, dy, dz))
+        return false;
+
+    array<int>@ selected = Editor::Selection();
+    bool exactSelection = selected.length() == spawned.length();
+    for (uint i = 0; i < spawned.length() && exactSelection; i++)
+        exactSelection = selected.find(spawned[i]) >= 0 && originals.find(spawned[i]) < 0;
+    return exactSelection && Editor::MoveSelection(dx, dy, dz) &&
+           ReadReplacementPieces(spawned, copies) && SameMaterialLayout(targets, copies, 0, 0, 0);
+}
+
+bool CommitMaterialPieces(const array<int> &in originals, const array<int> &in spawned, array<int> &out finished)
+{
+    array<int> remove = originals;
+    finished = spawned;
+    if (originals.length() == 1)
+    {
+        finished.removeLast();
+        remove.insertLast(spawned[1]);
+    }
+    DeleteMaterialPieces(remove);
+    array<int>@ remaining = Editor::Pieces();
+    Editor::Select(finished);
+    for (uint i = 0; i < remove.length(); i++)
+        if (remaining.find(remove[i]) >= 0) return false;
+    for (uint i = 0; i < finished.length(); i++)
+        if (remaining.find(finished[i]) < 0) return false;
+    return true;
+}
+
+void ReplaceMaterialPieces(const array<int> &in originals, const array<MaterialPiece> &in poses,
+                           const array<int> &in spawned, const string &in prefab, const string &in before)
+{
+    bool single = originals.length() == 1;
+    array<MaterialPiece> targets = poses;
+    if (single) targets.insertLast(targets[0]);
+    string after;
+    if (AlignMaterialPieces(originals, targets, spawned)) after = ReadPlacedSnapshot(prefab, spawned.length());
+    if (!VerifyPlacedFinish(after, SelectedFinishPath(), spawned.length()))
+    {
+        CancelMaterialReplacement(originals, spawned, prefab, "Couldn’t verify the new positions or finish.");
+        return;
+    }
+    array<int> finished;
+    if (!CommitMaterialPieces(originals, spawned, finished))
+    {
+        undoMaterialBefore = "";
+        FinishTemporaryPrefab(prefab, "The replacement was incomplete. Use the editor’s undo history to revert.");
+        return;
+    }
+    undoMaterialMap = Host::MapNumber();
+    undoMaterialHistory = Editor::HistoryMoves();
+    undoMaterialPieces = finished;
+    undoMaterialBefore = ReadReplacementPieces(finished, undoMaterialPoses) ? before : "";
+    undoMaterialAfter = after;
+    undoMaterialAvailable = undoMaterialBefore != "";
+    undoMaterialKnownPieces = Editor::Pieces();
+    nextUndoAvailabilityCheck = 0;
+    string count = single ? "1 piece" : "" + originals.length() + " pieces";
+    FinishTemporaryPrefab(prefab, count + " replaced in place with " + SelectedFinishName() + ".");
+}
+
+bool CanUndoReplacement()
+{
+    return undoMaterialBefore != "" && Host::MapNumber() == undoMaterialMap && undoMaterialAvailable;
+}
+
+void UpdateReplacementAvailability(bool force = false)
+{
+    if (undoMaterialBefore == "") return;
+    if (Host::MapNumber() != undoMaterialMap)
+    {
+        undoMaterialBefore = "";
+        undoMaterialAvailable = false;
+        return;
+    }
+    int history = Editor::HistoryMoves();
+    double now = Host::Time();
+    if (!force && history == undoMaterialHistory && now < nextUndoAvailabilityCheck) return;
+    nextUndoAvailabilityCheck = now + .15;
+
+    array<int> rebound = undoMaterialPieces;
+    array<int>@ live = null;
+    for (uint i = 0; i < rebound.length(); i++)
+    {
+        MaterialPiece candidate;
+        if (ReadMaterialPiece(rebound[i], candidate)) continue;
+        if (live is null) @live = Editor::Pieces();
+
+        // Ballest can assign a new ID on Ctrl+Z. Only consider pieces introduced by that
+        // history step, and require one unambiguous match for the full saved transform.
+        int match = -1;
+        if (history != undoMaterialHistory)
+        {
+            for (uint j = 0; j < live.length(); j++)
+            {
+                int id = live[j];
+                if (undoMaterialKnownPieces.find(id) >= 0 || rebound.find(id) >= 0 ||
+                    Editor::PieceClass(id) != undoMaterialPoses[i].kind ||
+                    !ReadMaterialPiece(id, candidate) ||
+                    !SameMaterialPose(undoMaterialPoses[i], candidate, 0, 0, 0)) continue;
+                if (match >= 0) { match = -1; break; }
+                match = id;
+            }
+        }
+        if (match >= 0) rebound[i] = match;
+    }
+
+    undoMaterialPieces = rebound;
+    undoMaterialAvailable = true;
+    for (uint i = 0; i < rebound.length(); i++)
+    {
+        MaterialPiece candidate;
+        if (!ReadMaterialPiece(rebound[i], candidate) ||
+            !SameMaterialPose(undoMaterialPoses[i], candidate, 0, 0, 0))
+        {
+            undoMaterialAvailable = false;
+            break;
+        }
+    }
+    if (live !is null) undoMaterialKnownPieces = live;
+    else if (history != undoMaterialHistory) undoMaterialKnownPieces = Editor::Pieces();
+    undoMaterialHistory = history;
+}
+
+bool ReadMaterialItemStates(const string &in data, array<string> &out states)
+{
+    int count = Json::Count(data, "items");
+    int cursor = data.findFirst("\"items\"");
+    if (count < 2 || cursor < 0) return false;
+    for (int i = 0; i < count; i++)
+    {
+        int start = data.findFirst("{", cursor);
+        int end = start < 0 ? -1 : MaterialItemEnd(data, start);
+        if (end < 0) return false;
+        string item = data.substr(start, end + 1 - start);
+        int key = item.findFirst("\"transform\"");
+        int value = key < 0 ? -1 : item.findFirst("{", key);
+        int transformEnd = value < 0 ? -1 : MaterialItemEnd(item, value);
+        if (transformEnd < 0) return false;
+        // World transforms are checked separately. Compare the serialized piece fields around them.
+        states.insertLast(item.substr(0, value) + item.substr(transformEnd + 1));
+        cursor = end + 1;
+    }
+    return true;
+}
+
+bool SameMaterialItemStates(const string &in before, const string &in after)
+{
+    array<string> expected, actual;
+    if (!ReadMaterialItemStates(before, expected) || !ReadMaterialItemStates(after, actual) ||
+        expected.length() != actual.length()) return false;
+    expected.sortAsc();
+    actual.sortAsc();
+    return expected == actual;
+}
+
+void UndoMaterialReplacement()
+{
+    UpdateReplacementAvailability(true);
+    if (!CanUndoReplacement()) return;
+    array<MaterialPiece> current;
+    bool samePieces = ReadReplacementPieces(undoMaterialPieces, current);
+    for (uint i = 0; i < current.length() && samePieces; i++)
+        samePieces = SameMaterialPose(undoMaterialPoses[i], current[i], 0, 0, 0);
+    if (!samePieces)
+    {
+        undoMaterialBefore = "";
+        materialStatus.text = "The finished pieces moved or were removed. The map was left as it is.";
+        return;
+    }
+
+    string prefab = NewMaterialPrefabName(), sample, reply;
+    bool single = undoMaterialPieces.length() == 1;
+    if (single)
+        sample = ExportSingleMaterialPiece(prefab, undoMaterialPieces[0], current[0]);
+    else
+    {
+        Editor::Select(undoMaterialPieces);
+        array<int>@ selected = Editor::Selection();
+        bool exact = selected.length() == undoMaterialPieces.length();
+        for (uint i = 0; i < undoMaterialPieces.length() && exact; i++)
+            exact = selected.find(undoMaterialPieces[i]) >= 0;
+        if (exact && Prefabs::Save(prefab, false, reply)) sample = Prefabs::Read(prefab);
+        else
+        {
+            materialStatus.text = "Couldn’t read the finished pieces to undo the replacement.";
+            return;
+        }
+    }
+    if (sample == "")
+    {
+        if (!single) FinishTemporaryPrefab(prefab, "Couldn’t read the finished pieces to undo the replacement.");
+        return;
+    }
+    if (!SameMaterialItemStates(undoMaterialAfter, sample))
+    {
+        undoMaterialBefore = "";
+        FinishTemporaryPrefab(prefab, "The finished pieces were edited. The map was left as it is.");
+        return;
+    }
+    string error = Prefabs::Write(prefab, undoMaterialBefore);
+    if (error != "")
+    {
+        FinishTemporaryPrefab(prefab, "Couldn’t prepare the original pieces.");
+        Log::Info(error);
+        return;
+    }
+    array<int>@ spawned = Prefabs::Spawn(prefab, reply);
+    array<MaterialPiece> targets = undoMaterialPoses;
+    if (single) targets.insertLast(targets[0]);
+    string restored;
+    if (AlignMaterialPieces(undoMaterialPieces, targets, spawned)) restored = ReadPlacedSnapshot(prefab, spawned.length());
+    if (!SameMaterialItemStates(undoMaterialBefore, restored))
+    {
+        CancelMaterialReplacement(undoMaterialPieces, spawned, prefab, "Couldn’t verify the restored pieces.");
+        return;
+    }
+
+    array<int> finished;
+    bool restoredAll = CommitMaterialPieces(undoMaterialPieces, spawned, finished);
+    undoMaterialBefore = "";
+    FinishTemporaryPrefab(prefab, restoredAll ? "Undid the last material replacement." :
+        "The restore was incomplete. Use the editor’s undo history to revert.");
+}
