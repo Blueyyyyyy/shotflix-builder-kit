@@ -28,7 +28,7 @@ Review the highlights before choosing **Delete highlighted copies**. Confirming 
 
 ## Track Notes
 
-Use **Use current track**, or enter a name and click **Open named track**. Click **New note**, enter a title and your note, then click **Save note**. Choose a track under **Saved tracks** and select a note to read it, edit it, or delete it. **Delete track folder** removes that track and its notes from the kit after confirmation.
+Click **Use current track**, or enter a name and click **Open named track**. Click **New note**, enter a title and your note, then click **Save note**. Choose a track under **Saved tracks** and select a note to read it, edit it, or delete it. **Delete track folder** removes that track and its notes from the kit after confirmation.
 
 Notes stay on your PC. **Copy storage file path** copies the path to the local file that stores the kit's track notes. Use the kit to manage individual notes and track folders.
 
