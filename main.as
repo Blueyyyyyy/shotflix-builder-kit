@@ -1,9 +1,10 @@
-UI::Window@ kit;
+UI::Window@ kit, minimizedKit;
 UI::FooterButton@ openKit;
-UI::Button@ closeKit, paintTab, inspectorTab, notesTab, prefabTab;
+UI::Button@ closeKit, minimizeKit, restoreKit, paintTab, inspectorTab, notesTab, prefabTab;
 int paintPage, inspectorPage, notesPage, catalogPage, prefabPage, currentPage;
 int lastKitMap = -1;
 float kitWidth, kitHeight;
+bool kitOpen, kitMinimized;
 
 UI::Text@ KitText(const string &in text, int size = 15)
 {
@@ -29,6 +30,7 @@ void Main()
     kit.StartHeader();
     kit.AddText("ShotFlix Builder Kit", 24);
     kit.AddSpace(0);
+    @minimizeKit = kit.AddButton("Minimize");
     @closeKit = kit.AddButton("Close");
     kit.NewRow();
     @paintTab = kit.AddButton("Materials");
@@ -36,6 +38,7 @@ void Main()
     @notesTab = kit.AddButton("Track Notes");
     @prefabTab = kit.AddButton("Prefabs");
     kit.NewRow();
+    BuildMaterialCatalogHeader();
 
     paintPage = kit.StartView();
     BuildPaintPage();
@@ -57,14 +60,24 @@ void Main()
     kit.SetCardStyle(kit.StartCard(false), 0, 0, 0, 0, 0, 0);
     BuildPrefabPage();
     kit.EndCard();
-    currentPage = paintPage;
-    kit.ShowView(currentPage);
+    ShowKitPage(paintPage);
     kit.visible = false;
+
+    @minimizedKit = UI::CreateWindow();
+    minimizedKit.SetBlocksClicks(true);
+    minimizedKit.SetPadding(4, 4);
+    minimizedKit.SetCornerRadius(8);
+    minimizedKit.SetBackground(.014f, .021f, .030f, .97f);
+    @restoreKit = minimizedKit.AddButton("+");
+    restoreKit.SetSize(38, 38);
+    restoreKit.SetTooltip("Restore ShotFlix Builder Kit");
+    minimizedKit.visible = false;
 }
 
 void ShowKitPage(int page)
 {
     currentPage = page;
+    SetMaterialCatalogHeaderVisible(page == catalogPage);
     kit.ShowView(page);
 }
 
@@ -79,13 +92,17 @@ void Update(float dt)
         lastKitMap = map;
         ResetMaterialPage();
         ResetPrefabPage();
+        ClearMaterialReplacementHistory();
         if (editing && currentPage == prefabPage) RefreshMaterialPrefabs();
     }
-    if (editing && undoMaterialBefore != "") UpdateReplacementAvailability();
-    if (openKit.Clicked())
+    if (editing && undoMaterialOriginal != "") UpdateReplacementAvailability();
+    bool footerClicked = openKit.Clicked();
+    if (kitMinimized && (restoreKit.Clicked() || footerClicked))
+        kitMinimized = false;
+    else if (footerClicked)
     {
-        kit.visible = !kit.visible && (editing || onTrack);
-        if (kit.visible)
+        kitOpen = !kitOpen && (editing || onTrack);
+        if (kitOpen)
         {
             if (editing)
             {
@@ -96,12 +113,21 @@ void Update(float dt)
                 ShowKitPage(notesPage);
         }
     }
+    if (kitOpen && !kitMinimized && minimizeKit.Clicked())
+        kitMinimized = true;
     if (closeKit.Clicked() || (!editing && !onTrack))
-        kit.visible = false;
+    {
+        kitOpen = false;
+        kitMinimized = false;
+    }
 
-    if (!kit.visible || !editing)
+    if (!kitOpen || !editing)
         ResetInspector();
-    if (!kit.visible)
+    bool showKit = kitOpen && !kitMinimized;
+    bool showRestore = kitOpen && kitMinimized;
+    if (kit.visible != showKit) kit.visible = showKit;
+    if (minimizedKit.visible != showRestore) minimizedKit.visible = showRestore;
+    if (!kitOpen)
         return;
 
     float width, height;
@@ -110,6 +136,13 @@ void Update(float dt)
         kitWidth = width;
         kitHeight = height;
         kit.SetRect(width * .64f, height * .13f, width * .34f, height * .68f);
+        minimizedKit.SetRect(width * .98f - 46, height * .13f, 46, 46);
+    }
+
+    if (kitMinimized)
+    {
+        if (scanActive) UpdateInspector(editing);
+        return;
     }
 
     if (paintTab.Clicked()) ShowKitPage(paintPage);
@@ -129,7 +162,7 @@ void Update(float dt)
     if (currentPage == paintPage)
         UpdatePaintPage(editing);
     if (currentPage == catalogPage)
-        UpdateMaterialCatalog();
+        UpdateMaterialCatalog(editing);
     if (currentPage == prefabPage)
         UpdatePrefabPage(editing);
     if (currentPage == inspectorPage || scanActive)

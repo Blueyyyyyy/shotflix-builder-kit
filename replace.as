@@ -9,7 +9,7 @@ class MaterialPiece
 array<int> undoMaterialPieces;
 array<int> undoMaterialKnownPieces;
 array<MaterialPiece> undoMaterialPoses;
-string undoMaterialBefore, undoMaterialAfter;
+string undoMaterialOriginal, undoMaterialBefore, undoMaterialAfter;
 int undoMaterialMap, undoMaterialHistory;
 bool undoMaterialAvailable;
 double nextUndoAvailabilityCheck;
@@ -303,6 +303,10 @@ bool CommitMaterialPieces(const array<int> &in originals, const array<int> &in s
 void ReplaceMaterialPieces(const array<int> &in originals, const array<MaterialPiece> &in poses,
                            const array<int> &in spawned, const string &in prefab, const string &in before)
 {
+    bool sameSelection = CanRestoreOriginalFinish() && originals.length() == undoMaterialPieces.length();
+    for (uint i = 0; i < originals.length() && sameSelection; i++)
+        sameSelection = undoMaterialPieces.find(originals[i]) >= 0;
+    bool continueHistory = sameSelection && SameMaterialItemStates(undoMaterialAfter, before);
     bool single = originals.length() == 1;
     array<MaterialPiece> targets = poses;
     if (single) targets.insertLast(targets[0]);
@@ -316,34 +320,57 @@ void ReplaceMaterialPieces(const array<int> &in originals, const array<MaterialP
     array<int> finished;
     if (!CommitMaterialPieces(originals, spawned, finished))
     {
-        undoMaterialBefore = "";
+        ClearMaterialReplacementHistory();
         FinishTemporaryPrefab(prefab, "The replacement was incomplete. Use the editor’s undo history to revert.");
         return;
     }
-    undoMaterialMap = Host::MapNumber();
-    undoMaterialHistory = Editor::HistoryMoves();
-    undoMaterialPieces = finished;
-    undoMaterialBefore = ReadReplacementPieces(finished, undoMaterialPoses) ? before : "";
-    undoMaterialAfter = after;
-    undoMaterialAvailable = undoMaterialBefore != "";
-    undoMaterialKnownPieces = Editor::Pieces();
-    nextUndoAvailabilityCheck = 0;
+    if (!continueHistory) undoMaterialOriginal = before;
+    undoMaterialBefore = before;
+    TrackMaterialReplacement(finished, after);
     string count = single ? "1 piece" : "" + originals.length() + " pieces";
     FinishTemporaryPrefab(prefab, count + " replaced in place with " + SelectedFinishName() + ".");
 }
 
+void ClearMaterialReplacementHistory()
+{
+    undoMaterialOriginal = "";
+    undoMaterialBefore = "";
+    undoMaterialAfter = "";
+    undoMaterialAvailable = false;
+}
+
+void TrackMaterialReplacement(const array<int> &in pieces, const string &in after)
+{
+    if (!ReadReplacementPieces(pieces, undoMaterialPoses))
+    {
+        ClearMaterialReplacementHistory();
+        return;
+    }
+    undoMaterialMap = Host::MapNumber();
+    undoMaterialHistory = Editor::HistoryMoves();
+    undoMaterialPieces = pieces;
+    undoMaterialAfter = after;
+    undoMaterialAvailable = true;
+    undoMaterialKnownPieces = Editor::Pieces();
+    nextUndoAvailabilityCheck = 0;
+}
+
 bool CanUndoReplacement()
 {
-    return undoMaterialBefore != "" && Host::MapNumber() == undoMaterialMap && undoMaterialAvailable;
+    return undoMaterialBefore != "" && CanRestoreOriginalFinish();
+}
+
+bool CanRestoreOriginalFinish()
+{
+    return undoMaterialOriginal != "" && Host::MapNumber() == undoMaterialMap && undoMaterialAvailable;
 }
 
 void UpdateReplacementAvailability(bool force = false)
 {
-    if (undoMaterialBefore == "") return;
+    if (undoMaterialOriginal == "") return;
     if (Host::MapNumber() != undoMaterialMap)
     {
-        undoMaterialBefore = "";
-        undoMaterialAvailable = false;
+        ClearMaterialReplacementHistory();
         return;
     }
     int history = Editor::HistoryMoves();
@@ -427,17 +454,22 @@ bool SameMaterialItemStates(const string &in before, const string &in after)
     return expected == actual;
 }
 
-void UndoMaterialReplacement()
+void UndoMaterialReplacement(bool restoreOriginal)
 {
     UpdateReplacementAvailability(true);
-    if (!CanUndoReplacement()) return;
+    if (!(restoreOriginal ? CanRestoreOriginalFinish() : CanUndoReplacement()))
+    {
+        materialStatus.text = restoreOriginal ? "No original finish to restore." : "No material replacement to undo.";
+        return;
+    }
+    string target = restoreOriginal ? undoMaterialOriginal : undoMaterialBefore;
     array<MaterialPiece> current;
     bool samePieces = ReadReplacementPieces(undoMaterialPieces, current);
     for (uint i = 0; i < current.length() && samePieces; i++)
         samePieces = SameMaterialPose(undoMaterialPoses[i], current[i], 0, 0, 0);
     if (!samePieces)
     {
-        undoMaterialBefore = "";
+        ClearMaterialReplacementHistory();
         materialStatus.text = "The finished pieces moved or were removed. The map was left as it is.";
         return;
     }
@@ -467,11 +499,11 @@ void UndoMaterialReplacement()
     }
     if (!SameMaterialItemStates(undoMaterialAfter, sample))
     {
-        undoMaterialBefore = "";
+        ClearMaterialReplacementHistory();
         FinishTemporaryPrefab(prefab, "The finished pieces were edited. The map was left as it is.");
         return;
     }
-    string error = Prefabs::Write(prefab, undoMaterialBefore);
+    string error = Prefabs::Write(prefab, target);
     if (error != "")
     {
         FinishTemporaryPrefab(prefab, "Couldn’t prepare the original pieces.");
@@ -483,7 +515,7 @@ void UndoMaterialReplacement()
     if (single) targets.insertLast(targets[0]);
     string restored;
     if (AlignMaterialPieces(undoMaterialPieces, targets, spawned)) restored = ReadPlacedSnapshot(prefab, spawned.length());
-    if (!SameMaterialItemStates(undoMaterialBefore, restored))
+    if (!SameMaterialItemStates(target, restored))
     {
         CancelMaterialReplacement(undoMaterialPieces, spawned, prefab, "Couldn’t verify the restored pieces.");
         return;
@@ -491,7 +523,13 @@ void UndoMaterialReplacement()
 
     array<int> finished;
     bool restoredAll = CommitMaterialPieces(undoMaterialPieces, spawned, finished);
-    undoMaterialBefore = "";
-    FinishTemporaryPrefab(prefab, restoredAll ? "Undid the last material replacement." :
+    if (!restoredAll || restoreOriginal || SameMaterialItemStates(undoMaterialOriginal, restored))
+        ClearMaterialReplacementHistory();
+    else
+    {
+        undoMaterialBefore = "";
+        TrackMaterialReplacement(finished, restored);
+    }
+    FinishTemporaryPrefab(prefab, restoredAll ? (restoreOriginal ? "Restored the original finish." : "Undid the last material replacement.") :
         "The restore was incomplete. Use the editor’s undo history to revert.");
 }

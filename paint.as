@@ -1,5 +1,6 @@
 UI::Text@ pieceSummary, materialChoice, materialStatus;
-UI::Button@ openFinishes, placeCopies, replaceInPlace, undoReplacement, backToPaint;
+UI::Button@ openFinishes, placeCopies, undoReplacement, restoreOriginal;
+UI::Button@ backToPaint, catalogUndo, catalogRestore;
 UI::Button@ saveFinishedPrefab, saveAndPlacePrefab, cancelPrefabSave, changePrefabFinishMode;
 UI::Text@ prefabFinishMode, categoryMaterialsHeading;
 UI::TextInput@ finishedPrefabName;
@@ -9,7 +10,7 @@ array<UI::Button@> finishRows;
 array<UI::Button@> finishCategoryButtons;
 array<uint> catalogFinishIndices;
 UI::Button@ previousFinishPage, nextFinishPage;
-UI::Text@ finishPageLabel;
+UI::Text@ finishPageLabel, catalogStatus;
 const uint finishPageSize = 16;
 uint finishPageIndex;
 uint lastSelectionCount = 0xffffffff;
@@ -30,17 +31,17 @@ string SelectedFinishPath()
 void BuildPaintPage()
 {
     @pieceSummary = KitText("Select a piece to change its finish.", 17);
-    KitText("Replace in place keeps the selected pieces’ positions. Select two or more pieces to save a prefab with their current finishes.");
+    KitText("Click a material to apply it in place. Select two or more pieces to save a prefab with their current finishes.");
     KitText("The editor’s regular paint swatches replace the finish. Pick an existing finish or color here to keep its texture or transparency.", 14);
     @materialChoice = KitText("Choose a finish.");
     @openFinishes = kit.AddButton("Choose material");
     @placeCopies = kit.AddButton("Save selection as prefab");
     placeCopies.visible = false;
     kit.NewRow();
-    @replaceInPlace = kit.AddButton("Replace in place");
-    replaceInPlace.visible = false;
     @undoReplacement = kit.AddButton("Undo last replacement");
     undoReplacement.visible = false;
+    @restoreOriginal = kit.AddButton("Restore original finish");
+    restoreOriginal.visible = false;
     kit.NewRow();
     @finishedPrefabName = kit.AddTextInput(458, "Prefab name (optional)", 15);
     finishedPrefabName.clearOnSubmit = false;
@@ -78,10 +79,6 @@ void ResetMaterialPage()
 void BuildMaterialCatalog()
 {
     KitText("Material finishes", 18);
-    @backToPaint = kit.AddButton("Back");
-    kit.NewRow();
-    kit.AddText(" ", 18);
-    kit.NewRow();
     KitText("Category", 18);
     for (uint i = 0; i < finishCategoryNames.length(); i++)
     {
@@ -102,6 +99,30 @@ void BuildMaterialCatalog()
         kit.NewRow();
     }
     ShowFinishCategory(activeFinishCategory);
+}
+
+void BuildMaterialCatalogHeader()
+{
+    @backToPaint = kit.AddButton("Back");
+    @catalogUndo = kit.AddButton("Undo last replacement");
+    @catalogRestore = kit.AddButton("Restore original finish");
+    kit.NewRow();
+    @catalogStatus = kit.AddText("Click a finish to apply it to the selection.", 14);
+    catalogStatus.SetWidth(458);
+    kit.NewRow();
+    SetMaterialCatalogHeaderVisible(false);
+}
+
+void SetMaterialCatalogHeaderVisible(bool visible)
+{
+    if (backToPaint.visible == visible) return;
+    backToPaint.visible = visible;
+    catalogStatus.visible = visible;
+    if (!visible)
+    {
+        catalogUndo.visible = false;
+        catalogRestore.visible = false;
+    }
 }
 
 void RefreshFinishPage()
@@ -140,21 +161,37 @@ void ShowFinishCategory(FinishCategory category)
     RefreshFinishPage();
 }
 
-void SelectMaterialFinish(int index)
+void SelectMaterialFinish(int index, bool editing)
 {
     selectedFinish = index;
     materialChoice.text = SelectedFinishName();
-    materialStatus.text = "";
-    ShowKitPage(paintPage);
+    if (namingFinishedPrefab)
+        materialStatus.text = "Selected " + SelectedFinishName() + " for the prefab.";
+    else if (Editor::Selection().isEmpty())
+        materialStatus.text = "Select a piece to apply " + SelectedFinishName() + ".";
+    else
+        PlaceMaterialCopies(editing, true);
 }
 
-void UpdateMaterialCatalog()
+bool CanChangeMaterials(bool editing)
+{
+    return editing && Together::NetMode() == "standalone";
+}
+
+void UpdateMaterialCatalog(bool editing)
 {
     if (backToPaint.Clicked())
     {
         ShowKitPage(paintPage);
         return;
     }
+    bool canChange = CanChangeMaterials(editing);
+    if (catalogUndo.Clicked() && catalogUndo.visible && canChange)
+        UndoMaterialReplacement(false);
+    if (catalogRestore.Clicked() && catalogRestore.visible && canChange)
+        UndoMaterialReplacement(true);
+    catalogUndo.visible = canChange && CanUndoReplacement();
+    catalogRestore.visible = canChange && CanRestoreOriginalFinish();
     for (uint i = 0; i < finishCategoryButtons.length(); i++)
         if (finishCategoryButtons[i].Clicked()) ShowFinishCategory(FinishCategory(i));
     if (previousFinishPage.visible && previousFinishPage.Clicked())
@@ -172,9 +209,12 @@ void UpdateMaterialCatalog()
     for (uint i = 0; i < finishRows.length(); i++)
     {
         if (!finishRows[i].visible || !finishRows[i].Clicked()) continue;
-        SelectMaterialFinish(int(catalogFinishIndices[finishPageIndex * finishPageSize + i]));
+        SelectMaterialFinish(int(catalogFinishIndices[finishPageIndex * finishPageSize + i]), editing);
         break;
     }
+    string hint = namingFinishedPrefab ? "Choose a finish for the prefab." : "Click a finish to apply it to the selection.";
+    string status = materialStatus.text == "" ? hint : materialStatus.text;
+    if (catalogStatus.text != status) catalogStatus.text = status;
 }
 
 string ClearPrefabPaint(const string &in source)
@@ -255,7 +295,7 @@ string ReplacePrefabMaterials(const string &in source, const string &in replacem
 
 bool PlaceMaterialCopies(bool editing, bool replace, bool place = true, const string &in label = "")
 {
-    if (!editing)
+    if (!editing || (replace && !CanChangeMaterials(editing)))
     {
         materialStatus.text = "Open a local map in the editor first.";
         return false;
@@ -321,6 +361,12 @@ bool PlaceMaterialCopies(bool editing, bool replace, bool place = true, const st
         return true;
     }
     string asset = SelectedFinishPath();
+    uint savedPieces = selection.length() == 1 ? 2 : selection.length();
+    if (replace && VerifyPlacedFinish(sample, asset, savedPieces))
+    {
+        FinishTemporaryPrefab(name, "The selection already uses " + SelectedFinishName() + ".");
+        return true;
+    }
     int slots;
     string edited = ReplacePrefabMaterials(sample, asset, slots);
     if (edited == "" || slots == 0)
@@ -377,12 +423,11 @@ void UpdatePaintPage(bool editing)
                 (count > 4096 ? "Select up to 4,096 pieces." : count == 1 ? "1 piece selected." : "" + count + " pieces selected.");
         }
     }
-    bool hasFinish = editing && selectedFinish >= 0 && lastSelectionCount <= 4096;
     bool canSave = editing && lastSelectionCount >= 2 && lastSelectionCount <= 4096;
     placeCopies.visible = canSave && !namingFinishedPrefab;
     SetPrefabSaveControls(canSave && namingFinishedPrefab);
-    replaceInPlace.visible = hasFinish && lastSelectionCount >= 1 && Together::NetMode() == "standalone";
-    undoReplacement.visible = editing && Together::NetMode() == "standalone" && CanUndoReplacement();
+    undoReplacement.visible = CanChangeMaterials(editing) && CanUndoReplacement();
+    restoreOriginal.visible = CanChangeMaterials(editing) && CanRestoreOriginalFinish();
     if (openFinishes.Clicked()) ShowKitPage(catalogPage);
     if (placeCopies.Clicked() && canSave)
     {
@@ -408,6 +453,6 @@ void UpdatePaintPage(bool editing)
             SetPrefabSaveControls(false);
         }
     }
-    if (replaceInPlace.Clicked()) PlaceMaterialCopies(editing, true);
-    if (undoReplacement.Clicked()) UndoMaterialReplacement();
+    if (undoReplacement.Clicked() && undoReplacement.visible) UndoMaterialReplacement(false);
+    if (restoreOriginal.Clicked() && restoreOriginal.visible) UndoMaterialReplacement(true);
 }
