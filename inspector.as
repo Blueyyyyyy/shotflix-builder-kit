@@ -13,7 +13,7 @@ uint scanIndex, matchIndex, markIndex;
 
 void BuildInspectorPage()
 {
-    KitText("Scan for pieces of the same class that share a position, rotation, and scale.");
+    KitText("Scan ordinary geometry for pieces that share a class, position, rotation, and scale.");
     @countPieces = kit.AddButton("Count pieces");
     @scanPieces = kit.AddButton("Find and highlight");
     @clearMarks = kit.AddButton("Clear highlights");
@@ -70,7 +70,7 @@ string PieceFingerprint(int id)
 {
     double x, y, z, pitch, yaw, roll, sx, sy, sz;
     string kind = Editor::PieceClass(id);
-    if (kind == "" || !Editor::GetLocation(id, x, y, z) ||
+    if (!IsMaterialPieceClass(kind) || !Editor::GetLocation(id, x, y, z) ||
         !Editor::GetRotation(id, pitch, yaw, roll) || !Editor::GetScale(id, sx, sy, sz))
         return "";
     return kind + "|" + Bucket(x, 10) + "," + Bucket(y, 10) + "," + Bucket(z, 10) +
@@ -113,7 +113,7 @@ void DeleteDuplicateCopies()
     uint after = Editor::Pieces().length();
     ResetInspector();
     uint removed = before >= after ? before - after : 0;
-    inspectorStatus.text = removed == requested ? "Deleted " + removed + (removed == 1 ? " extra copy." : " extra copies.") + " Press Ctrl+Z to undo." :
+    inspectorStatus.text = removed == requested ? "Deleted " + removed + (removed == 1 ? " extra copy." : " extra copies.") + " Use the editor’s Undo to restore them." :
                            "" + removed + " of " + requested + " copies deleted. Scan again to refresh.";
 }
 
@@ -133,7 +133,9 @@ void UpdateInspector(bool editing)
     }
     if ((scanActive || suspects.length() > 0) && scanMap != Editor::MapName())
         ResetInspector();
-    if (remove && !scanActive && suspects.length() > 0)
+    if (remove && Together::NetMode() != "standalone")
+        inspectorStatus.text = "Open a local map to delete duplicates.";
+    else if (remove && !scanActive && suspects.length() > 0)
     {
         SetRemovalControls(true);
         inspectorStatus.text = "Delete " + suspects.length() +
@@ -144,7 +146,7 @@ void UpdateInspector(bool editing)
         SetRemovalControls(false);
         inspectorStatus.text = "Deletion canceled.";
     }
-    if (confirm && removalPending)
+    if (confirm && removalPending && Together::NetMode() == "standalone")
         DeleteDuplicateCopies();
     if (clear || scan)
         ResetInspector();

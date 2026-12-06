@@ -191,6 +191,18 @@ bool SameMaterialLayout(const array<MaterialPiece> &in originals, const array<Ma
     return true;
 }
 
+void CleanupTemporaryMaterialPrefabs()
+{
+    array<string>@ files = Prefabs::List();
+    for (uint i = 0; i < files.length(); i++)
+    {
+        const string file = files[i];
+        if (file.findFirst(temporaryMaterialPrefix) != 0 || !Prefabs::ValidName(file)) continue;
+        string reply;
+        if (!Prefabs::Delete(file, reply)) Log::Info(reply);
+    }
+}
+
 void FinishTemporaryPrefab(const string &in name, const string &in status)
 {
     string reply;
@@ -337,6 +349,25 @@ void ClearMaterialReplacementHistory()
     undoMaterialBefore = "";
     undoMaterialAfter = "";
     undoMaterialAvailable = false;
+    undoMaterialKnownPieces.resize(0);
+}
+
+void RememberMaterialPieceIds(const array<int> &in pieces)
+{
+    undoMaterialKnownPieces = pieces;
+    undoMaterialKnownPieces.sortAsc();
+}
+
+bool WasKnownMaterialPiece(int id)
+{
+    uint lower = 0, upper = undoMaterialKnownPieces.length();
+    while (lower < upper)
+    {
+        uint middle = lower + (upper - lower) / 2;
+        if (undoMaterialKnownPieces[middle] < id) lower = middle + 1;
+        else upper = middle;
+    }
+    return lower < undoMaterialKnownPieces.length() && undoMaterialKnownPieces[lower] == id;
 }
 
 void TrackMaterialReplacement(const array<int> &in pieces, const string &in after)
@@ -351,7 +382,7 @@ void TrackMaterialReplacement(const array<int> &in pieces, const string &in afte
     undoMaterialPieces = pieces;
     undoMaterialAfter = after;
     undoMaterialAvailable = true;
-    undoMaterialKnownPieces = Editor::Pieces();
+    RememberMaterialPieceIds(Editor::Pieces());
     nextUndoAvailabilityCheck = 0;
 }
 
@@ -378,47 +409,36 @@ void UpdateReplacementAvailability(bool force = false)
     if (!force && history == undoMaterialHistory && now < nextUndoAvailabilityCheck) return;
     nextUndoAvailabilityCheck = now + .15;
 
-    array<int> rebound = undoMaterialPieces;
-    array<int>@ live = null;
-    for (uint i = 0; i < rebound.length(); i++)
+    MaterialPiece current;
+    int id = undoMaterialPieces[0];
+    bool found = ReadMaterialPiece(id, current);
+    if (history != undoMaterialHistory)
     {
-        MaterialPiece candidate;
-        if (ReadMaterialPiece(rebound[i], candidate)) continue;
-        if (live is null) @live = Editor::Pieces();
-
-        // Ballest can assign a new ID on Ctrl+Z. Only consider pieces introduced by that
-        // history step, and require one unambiguous match for the full saved transform.
-        int match = -1;
-        if (history != undoMaterialHistory)
+        array<int>@ live = Editor::Pieces();
+        if (!found)
         {
-            for (uint j = 0; j < live.length(); j++)
+            // Ctrl+Z can give a restored piece a new ID. Only rebind to one new piece
+            // at the saved pose, leaving ambiguous matches alone.
+            int match = -1;
+            for (uint i = 0; i < live.length(); i++)
             {
-                int id = live[j];
-                if (undoMaterialKnownPieces.find(id) >= 0 || rebound.find(id) >= 0 ||
-                    Editor::PieceClass(id) != undoMaterialPoses[i].kind ||
-                    !ReadMaterialPiece(id, candidate) ||
-                    !SameMaterialPose(undoMaterialPoses[i], candidate, 0, 0, 0)) continue;
+                int candidate = live[i];
+                if (WasKnownMaterialPiece(candidate) ||
+                    Editor::PieceClass(candidate) != undoMaterialPoses[0].kind ||
+                    !ReadMaterialPiece(candidate, current) ||
+                    !SameMaterialPose(undoMaterialPoses[0], current, 0, 0, 0)) continue;
                 if (match >= 0) { match = -1; break; }
-                match = id;
+                match = candidate;
+            }
+            if (match >= 0)
+            {
+                undoMaterialPieces[0] = match;
+                found = ReadMaterialPiece(match, current);
             }
         }
-        if (match >= 0) rebound[i] = match;
+        RememberMaterialPieceIds(live);
     }
-
-    undoMaterialPieces = rebound;
-    undoMaterialAvailable = true;
-    for (uint i = 0; i < rebound.length(); i++)
-    {
-        MaterialPiece candidate;
-        if (!ReadMaterialPiece(rebound[i], candidate) ||
-            !SameMaterialPose(undoMaterialPoses[i], candidate, 0, 0, 0))
-        {
-            undoMaterialAvailable = false;
-            break;
-        }
-    }
-    if (live !is null) undoMaterialKnownPieces = live;
-    else if (history != undoMaterialHistory) undoMaterialKnownPieces = Editor::Pieces();
+    undoMaterialAvailable = found && SameMaterialPose(undoMaterialPoses[0], current, 0, 0, 0);
     undoMaterialHistory = history;
 }
 
@@ -474,7 +494,7 @@ void UndoMaterialReplacement(bool restoreOriginal)
         return;
     }
 
-    string prefab = NewMaterialPrefabName(), sample, reply;
+    string prefab = NewMaterialPrefabName(temporaryMaterialPrefix), sample, reply;
     bool single = undoMaterialPieces.length() == 1;
     if (single)
         sample = ExportSingleMaterialPiece(prefab, undoMaterialPieces[0], current[0]);

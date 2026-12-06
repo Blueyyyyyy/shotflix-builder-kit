@@ -1,11 +1,10 @@
 UI::Text@ pieceSummary, materialChoice, materialStatus;
 UI::Button@ openFinishes, placeCopies, undoReplacement, restoreOriginal;
 UI::Button@ backToPaint, catalogUndo, catalogRestore;
-UI::Button@ saveFinishedPrefab, saveAndPlacePrefab, cancelPrefabSave, changePrefabFinishMode;
-UI::Text@ prefabFinishMode, categoryMaterialsHeading;
+UI::Button@ saveFinishedPrefab, saveAndPlacePrefab, cancelPrefabSave;
+UI::Text@ categoryMaterialsHeading;
 UI::TextInput@ finishedPrefabName;
 bool namingFinishedPrefab;
-bool applyFinishToPrefab;
 array<UI::Button@> finishRows;
 array<UI::Button@> finishCategoryButtons;
 array<uint> catalogFinishIndices;
@@ -31,8 +30,8 @@ string SelectedFinishPath()
 void BuildPaintPage()
 {
     @pieceSummary = KitText("Select a piece to change its finish.", 17);
-    KitText("Click a material to apply it in place. Select two or more pieces to save a prefab with their current finishes.");
-    KitText("The editor’s regular paint swatches replace the finish. Pick an existing finish or color here to keep its texture or transparency.", 14);
+    KitText("Select one ordinary piece and click a finish to replace it in place. Select two or more pieces to save a prefab with their current finishes.");
+    KitText("A replacement can take several Ctrl+Z steps and may regroup pieces. Use the kit’s Undo last replacement or Restore original finish.", 14);
     @materialChoice = KitText("Choose a finish.");
     @openFinishes = kit.AddButton("Choose material");
     @placeCopies = kit.AddButton("Save selection as prefab");
@@ -45,9 +44,6 @@ void BuildPaintPage()
     kit.NewRow();
     @finishedPrefabName = kit.AddTextInput(458, "Prefab name (optional)", 15);
     finishedPrefabName.clearOnSubmit = false;
-    kit.NewRow();
-    @prefabFinishMode = KitText("", 14);
-    @changePrefabFinishMode = kit.AddButton("Switch prefab finish mode");
     kit.NewRow();
     @saveFinishedPrefab = kit.AddButton("Save prefab");
     @saveAndPlacePrefab = kit.AddButton("Save and place");
@@ -63,15 +59,12 @@ void SetPrefabSaveControls(bool visible)
     saveFinishedPrefab.visible = visible;
     saveAndPlacePrefab.visible = visible;
     cancelPrefabSave.visible = visible;
-    prefabFinishMode.visible = visible;
-    changePrefabFinishMode.visible = visible && selectedFinish >= 0;
 }
 
 void ResetMaterialPage()
 {
     materialStatus.text = "";
     namingFinishedPrefab = false;
-    applyFinishToPrefab = false;
     finishedPrefabName.value = "";
     SetPrefabSaveControls(false);
 }
@@ -165,12 +158,10 @@ void SelectMaterialFinish(int index, bool editing)
 {
     selectedFinish = index;
     materialChoice.text = SelectedFinishName();
-    if (namingFinishedPrefab)
-        materialStatus.text = "Selected " + SelectedFinishName() + " for the prefab.";
-    else if (Editor::Selection().isEmpty())
-        materialStatus.text = "Select a piece to apply " + SelectedFinishName() + ".";
+    if (Editor::Selection().length() != 1)
+        materialStatus.text = "Select exactly one piece to apply " + SelectedFinishName() + ".";
     else
-        PlaceMaterialCopies(editing, true);
+        ApplyMaterialFinish(editing);
 }
 
 bool CanChangeMaterials(bool editing)
@@ -212,7 +203,7 @@ void UpdateMaterialCatalog(bool editing)
         SelectMaterialFinish(int(catalogFinishIndices[finishPageIndex * finishPageSize + i]), editing);
         break;
     }
-    string hint = namingFinishedPrefab ? "Choose a finish for the prefab." : "Click a finish to apply it to the selection.";
+    string hint = "Click a finish to apply it to one selected piece.";
     string status = materialStatus.text == "" ? hint : materialStatus.text;
     if (catalogStatus.text != status) catalogStatus.text = status;
 }
@@ -293,120 +284,90 @@ string ReplacePrefabMaterials(const string &in source, const string &in replacem
     return ClearPrefabPaint(output);
 }
 
-bool PlaceMaterialCopies(bool editing, bool replace, bool place = true, const string &in label = "")
+bool ApplyMaterialFinish(bool editing)
 {
-    if (!editing || (replace && !CanChangeMaterials(editing)))
+    if (!CanChangeMaterials(editing))
     {
         materialStatus.text = "Open a local map in the editor first.";
         return false;
     }
     array<int>@ selection = Editor::Selection();
-    uint minimum = replace ? 1 : 2;
-    if (selection.length() < minimum || selection.length() > 4096)
+    if (selection.length() != 1 || selectedFinish < 0)
     {
-        materialStatus.text = "Select " + minimum + " to 4,096 pieces.";
-        return false;
-    }
-    bool applyFinish = replace || applyFinishToPrefab;
-    if (applyFinish && selectedFinish < 0)
-    {
-        materialStatus.text = "Choose a material first.";
+        materialStatus.text = "Select one piece and choose a finish.";
         return false;
     }
     array<MaterialPiece> originals;
-    if (replace && !ReadReplacementPieces(selection, originals))
+    if (!ReadReplacementPieces(selection, originals))
     {
-        materialStatus.text = "Replace in place works on ordinary ramps, tracks, pipes, rails, glass and shapes in a local editor.";
+        materialStatus.text = "Replace in place works on ordinary ramps, tracks, pipes, rails, glass and shapes.";
         return false;
     }
-    string reason, reply;
-    string name = MaterialPrefabSaveFilename(replace ? "" : label, reason);
-    if (name == "")
-    {
-        materialStatus.text = reason;
-        return false;
-    }
-    string sample;
-    if (replace && selection.length() == 1)
-        sample = ExportSingleMaterialPiece(name, selection[0], originals[0]);
-    else if (Prefabs::Save(name, false, reply))
-        sample = Prefabs::Read(name);
-    else
-    {
-        materialStatus.text = "This selection couldn’t be saved as a prefab. Try ordinary pieces in the local editor.";
-        Log::Info(reply);
-        return false;
-    }
-    if (sample == "")
-    {
-        if (selection.length() > 1)
-        {
-            if (replace) FinishTemporaryPrefab(name, "Couldn’t read the selected pieces for replacement.");
-            else materialStatus.text = "The prefab was saved, but the kit couldn’t read its material slots.";
-        }
-        return false;
-    }
-    if (!applyFinish)
-    {
-        if (!place)
-        {
-            materialStatus.text = "Saved prefab: " + MaterialPrefabLabel(name) + ".";
-            return true;
-        }
-        array<int>@ placed = Prefabs::Spawn(name, reply);
-        materialStatus.text = placed.length() == selection.length() ?
-            "Placed " + placed.length() + " pieces with their current finishes. Saved prefab: " + MaterialPrefabLabel(name) + "." :
-            "Prefab saved as " + MaterialPrefabLabel(name) + ". Open Prefabs to try placement again.";
-        if (placed.length() != selection.length()) Log::Info(reply);
-        return true;
-    }
+
+    string name = NewMaterialPrefabName(temporaryMaterialPrefix);
+    string original = ExportSingleMaterialPiece(name, selection[0], originals[0]);
+    if (original == "") return false;
     string asset = SelectedFinishPath();
-    uint savedPieces = selection.length() == 1 ? 2 : selection.length();
-    if (replace && VerifyPlacedFinish(sample, asset, savedPieces))
+    if (VerifyPlacedFinish(original, asset, 2))
     {
-        FinishTemporaryPrefab(name, "The selection already uses " + SelectedFinishName() + ".");
+        FinishTemporaryPrefab(name, "The piece already uses " + SelectedFinishName() + ".");
         return true;
     }
     int slots;
-    string edited = ReplacePrefabMaterials(sample, asset, slots);
+    string edited = ReplacePrefabMaterials(original, asset, slots);
     if (edited == "" || slots == 0)
     {
-        if (replace)
-        {
-            FinishTemporaryPrefab(name, "No material slots could be changed.");
-            return false;
-        }
-        materialStatus.text = "No material slots could be changed. The original prefab was saved as " + name + ".";
+        FinishTemporaryPrefab(name, "No material slots could be changed.");
         return false;
     }
     string failure = Prefabs::Write(name, edited);
     if (failure != "")
     {
-        if (replace)
-        {
-            FinishTemporaryPrefab(name, "The finished copies could not be prepared.");
-            Log::Info(failure);
-            return false;
-        }
-        materialStatus.text = "The original prefab is saved. Try a smaller selection for material copies.";
+        FinishTemporaryPrefab(name, "The finished copy could not be prepared.");
         Log::Info(failure);
         return false;
     }
-    if (!replace && !place)
-    {
-        materialStatus.text = "Saved prefab: " + MaterialPrefabLabel(name) + ".";
-        return true;
-    }
+    string reply;
     array<int>@ copies = Prefabs::Spawn(name, reply);
-    if (replace)
+    ReplaceMaterialPieces(selection, originals, copies, name, original);
+    return true;
+}
+
+bool SaveMaterialPrefab(bool editing, bool place, const string &in label)
+{
+    if (!editing) return false;
+    uint count = Editor::Selection().length();
+    if (count < 2 || count > 4096)
     {
-        ReplaceMaterialPieces(selection, originals, copies, name, sample);
-        return true;
+        materialStatus.text = "Select 2 to 4,096 pieces to save a prefab.";
+        return false;
     }
-    materialStatus.text = copies.length() == selection.length() ?
-        "" + copies.length() + " copies placed with " + SelectedFinishName() + ". Saved prefab: " + MaterialPrefabLabel(name) + "." :
-        "Prefab saved as " + MaterialPrefabLabel(name) + ". Open Prefabs to try placement again.";
-    if (copies.length() != selection.length()) Log::Info(reply);
+    string reason, reply;
+    string file = MaterialPrefabSaveFilename(label, reason);
+    if (file == "")
+    {
+        materialStatus.text = reason;
+        return false;
+    }
+    if (!Prefabs::Save(file, false, reply))
+    {
+        materialStatus.text = "This selection couldn’t be saved as a prefab.";
+        Log::Info(reply);
+        return false;
+    }
+    string labelText = MaterialPrefabLabel(file);
+    materialStatus.text = "Saved prefab: " + labelText + ".";
+    if (place)
+    {
+        array<int>@ pieces = Prefabs::Spawn(file, reply);
+        if (pieces.length() == count)
+            materialStatus.text = "Placed " + pieces.length() + " pieces. Saved prefab: " + labelText + ".";
+        else
+        {
+            materialStatus.text += " Placement was incomplete. Open Prefabs to try again.";
+            Log::Info(reply);
+        }
+    }
     return true;
 }
 
@@ -432,21 +393,16 @@ void UpdatePaintPage(bool editing)
     if (placeCopies.Clicked() && canSave)
     {
         namingFinishedPrefab = true;
-        applyFinishToPrefab = false;
         materialStatus.text = "";
         SetPrefabSaveControls(true);
     }
     else if (cancelPrefabSave.Clicked()) ResetMaterialPage();
     else if (canSave && namingFinishedPrefab)
     {
-        if (changePrefabFinishMode.Clicked() && selectedFinish >= 0)
-            applyFinishToPrefab = !applyFinishToPrefab;
-        prefabFinishMode.text = applyFinishToPrefab ? "Apply " + SelectedFinishName() + " to every saved piece." :
-            "Keep each piece’s current finish.";
         bool submitted = finishedPrefabName.Submitted();
         bool place = saveAndPlacePrefab.Clicked();
         if ((saveFinishedPrefab.Clicked() || submitted || place) &&
-            PlaceMaterialCopies(editing, false, place, submitted ? finishedPrefabName.text : finishedPrefabName.typed))
+            SaveMaterialPrefab(editing, place, submitted ? finishedPrefabName.text : finishedPrefabName.typed))
         {
             namingFinishedPrefab = false;
             finishedPrefabName.value = "";

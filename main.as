@@ -5,6 +5,7 @@ int paintPage, inspectorPage, notesPage, catalogPage, prefabPage, currentPage;
 int lastKitMap = -1;
 float kitWidth, kitHeight;
 bool kitOpen, kitMinimized;
+bool cleanTemporaryMaterials = true;
 
 UI::Text@ KitText(const string &in text, int size = 15)
 {
@@ -85,6 +86,11 @@ void Update(float dt)
 {
     UpdateBuilderKitInfo();
     bool editing = Editor::IsOpen() && !Editor::IsTesting();
+    if (cleanTemporaryMaterials && CanChangeMaterials(editing))
+    {
+        cleanTemporaryMaterials = false;
+        CleanupTemporaryMaterialPrefabs();
+    }
     bool onTrack = Race::OnTrack();
     int map = Host::MapNumber();
     if (map != lastKitMap)

@@ -8,7 +8,7 @@ class TrackNote
 UI::Text@ noteContext, noteStatus, notePreview;
 UI::TextInput@ folderInput, noteTitle, noteInput;
 UI::Dropdown@ noteFolders, savedNotes;
-UI::Button@ openFolder, currentMapFolder, copyNotesLocation, newNote, editNote, saveNote, cancelEditNote;
+UI::Button@ openFolder, currentMapFolder, copyNote, newNote, editNote, saveNote, cancelEditNote;
 UI::Button@ deleteNote, deleteFolder, confirmNoteDelete, cancelNoteDelete;
 array<TrackNote@> folderNotes;
 array<string> savedFolders;
@@ -41,6 +41,7 @@ void BuildNotesPage()
     @newNote = kit.AddButton("New note");
     @editNote = kit.AddButton("Edit note");
     @deleteNote = kit.AddButton("Delete note");
+    @copyNote = kit.AddButton("Copy note");
     kit.NewRow();
     @noteTitle = kit.AddTextInput(458, "Note title", 15);
     noteTitle.clearOnSubmit = false;
@@ -52,8 +53,6 @@ void BuildNotesPage()
     @cancelEditNote = kit.AddButton("Cancel edit");
     kit.NewRow();
     @deleteFolder = kit.AddButton("Delete track folder");
-    @copyNotesLocation = kit.AddButton("Copy storage file path");
-    copyNotesLocation.SetTooltip("The Windows storage file contains all tracks. Browse or delete individual tracks here.");
     kit.NewRow();
     @confirmNoteDelete = kit.AddButton("Confirm delete");
     @cancelNoteDelete = kit.AddButton("Cancel");
@@ -73,9 +72,9 @@ void RefreshNoteActions()
     newNote.visible = !confirming && !editingNote && currentNoteFolder != "";
     editNote.visible = !confirming && !editingNote && activeNote >= 0;
     deleteNote.visible = editNote.visible;
+    copyNote.visible = editNote.visible;
     deleteFolder.visible = !confirming && !editingNote && currentNoteFolder != "" &&
         (savedFolders.find(currentNoteFolder) >= 0 || folderNotes.length() > 0);
-    copyNotesLocation.visible = !confirming && !editingNote && folderNotes.length() > 0;
     confirmNoteDelete.visible = confirming;
     cancelNoteDelete.visible = confirming;
 }
@@ -261,12 +260,11 @@ void UpdateNotes(bool editing)
         }
     }
     if (currentMapFolder.Clicked()) OpenNoteFolder(title, oldScope);
-    if (copyNotesLocation.Clicked() && folderNotes.length() > 0)
+    if (copyNote.Clicked() && copyNote.visible && activeNote >= 0 && uint(activeNote) < folderNotes.length())
     {
-        const string path = "%LOCALAPPDATA%\\Ballest\\Saved\\PluginManager\\storage\\shotflix-builder-kit.txt";
-        noteStatus.text = Host::SetClipboard(path) ?
-            "Path copied. This file holds all tracks. Use Saved tracks above to browse them." :
-            "Copy this into File Explorer: " + path;
+        TrackNote@ note = folderNotes[activeNote];
+        noteStatus.text = Host::SetClipboard(note.title + "\n\n" + note.body) ?
+            "Copied the selected note." : "The note couldn’t be copied.";
     }
     if (noteFolders.Changed() && noteFolders.selected > 0 &&
         uint(noteFolders.selected) <= savedFolders.length())

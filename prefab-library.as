@@ -1,4 +1,5 @@
 const string materialPrefabPrefix = "ShotFlix_Material_";
+const string temporaryMaterialPrefix = "ShotFlix_BuilderKit_Tmp_";
 UI::Dropdown@ materialPrefabList;
 UI::TextInput@ materialPrefabName, selectionPrefabName;
 UI::Text@ materialPrefabInfo, materialPrefabStatus;
@@ -129,10 +130,10 @@ string MaterialPrefabNameHelp()
     return "Enter 1–" + (64 - materialPrefabPrefix.length()) + " characters. Use letters, numbers, spaces, hyphens, or underscores.";
 }
 
-string NewMaterialPrefabName()
+string NewMaterialPrefabName(const string &in prefix = materialPrefabPrefix)
 {
     array<string>@ existing = Prefabs::List();
-    string stem = materialPrefabPrefix + uint64(Host::Time() * 1000.0);
+    string stem = prefix + uint64(Host::Time() * 1000.0);
     string name = stem;
     for (uint i = 1; existing.find(name) >= 0; i++)
         name = stem + "_" + i;
