@@ -35,7 +35,7 @@ void BuildPaintPage()
 {
     @pieceSummary = KitText("Select a piece to change its finish.", 17);
     KitText("Select one or more pieces and click a finish to apply it in place. Select two or more pieces to save a prefab with their current finishes.");
-    KitText("A replacement can take several Ctrl+Z steps and may regroup pieces. Use the kit's Undo last replacement or Restore original finish.", 14);
+    KitText("A replacement can take several Ctrl+Z steps. Use the kit's Undo last replacement or Restore original finish.", 14);
     @materialChoice = KitText("Choose a finish.");
     @openFinishes = kit.AddButton("Choose material");
     @placeCopies = kit.AddButton("Save selection as prefab");
@@ -345,30 +345,14 @@ bool ApplyMaterialFinish(bool editing, const array<int> &in selection)
         materialStatus.text = "At least one selected piece does not support finish changes. Select only supported pieces.";
         return false;
     }
+    if (selection.length() > 1)
+        return BeginLooseReplacement(selection, SelectedFinishPath(), SelectedFinishName());
 
     string name = NewMaterialPrefabName(temporaryMaterialPrefix);
-    string original, reply;
-    uint count = selection.length() == 1 ? 2 : selection.length();
-    if (selection.length() == 1)
-        original = ExportSingleMaterialPiece(name, selection[0], originals[0]);
-    else if (!Prefabs::Save(name, false, reply))
-    {
-        materialStatus.text = "Ballest could not save the selected pieces for replacement.";
-        Log::Info(reply);
-        return false;
-    }
-    else
-    {
-        original = Prefabs::Read(name);
-        if (Json::Count(original, "items") != int(count))
-        {
-            FinishTemporaryPrefab(name, "Ballest could not export the entire selection.");
-            return false;
-        }
-    }
+    string original = ExportSingleMaterialPiece(name, selection[0], originals[0]);
     if (original == "") return false;
     string asset = SelectedFinishPath();
-    if (VerifyPlacedFinish(original, asset, count))
+    if (VerifyPlacedFinish(original, asset, 2))
     {
         FinishTemporaryPrefab(name, "The selection already uses " + SelectedFinishName() + ".");
         return true;
@@ -387,6 +371,7 @@ bool ApplyMaterialFinish(bool editing, const array<int> &in selection)
         Log::Info(failure);
         return false;
     }
+    string reply;
     array<int>@ copies = Prefabs::Spawn(name, reply);
     ReplaceMaterialPieces(selection, originals, copies, name, original);
     return true;
@@ -420,7 +405,10 @@ bool SaveMaterialPrefab(bool editing, bool place, const string &in label)
     {
         array<int>@ pieces = Prefabs::Spawn(file, reply);
         if (pieces.length() == count)
+        {
+            RememberPlacedMaterialPrefab(pieces);
             materialStatus.text = "Placed " + pieces.length() + " pieces. Saved prefab: " + labelText + ".";
+        }
         else
         {
             materialStatus.text += " Placement was incomplete. Open Prefabs to try again.";

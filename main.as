@@ -98,8 +98,15 @@ void Update(float dt)
         lastKitMap = map;
         ResetMaterialPage();
         ResetPrefabPage();
+        placedMaterialPrefabs.resize(0);
+        ResetLooseReplacement();
         ClearMaterialReplacementHistory();
         if (editing && currentPage == prefabPage) RefreshMaterialPrefabs();
+    }
+    if (looseReplacementActive)
+    {
+        if (CanChangeMaterials(editing)) UpdateLooseReplacement();
+        return;
     }
     if (editing && undoMaterialOriginal != "") UpdateReplacementAvailability();
     bool footerClicked = openKit.Clicked();

@@ -6,6 +6,12 @@ UI::Text@ materialPrefabInfo, materialPrefabStatus;
 UI::Button@ beginSelectionSave, confirmSelectionSave, cancelSelectionSave;
 UI::Button@ placeMaterialPrefab, renameMaterialPrefab, deleteMaterialPrefab;
 UI::Button@ confirmMaterialPrefabDelete, cancelMaterialPrefabDelete;
+UI::Button@ copyPlacedMaterialPrefab, deconstructMaterialPrefab;
+class PlacedMaterialPrefab
+{
+    array<int> pieces;
+}
+array<PlacedMaterialPrefab> placedMaterialPrefabs;
 array<string> materialPrefabs;
 string pendingMaterialPrefabDelete;
 bool namingSelectionPrefab;
@@ -36,6 +42,11 @@ void BuildPrefabPage()
     @cancelMaterialPrefabDelete = kit.AddButton("Cancel delete");
     kit.NewRow();
     @materialPrefabStatus = KitText("", 14);
+    @copyPlacedMaterialPrefab = kit.AddButton("Copy placed prefab");
+    copyPlacedMaterialPrefab.SetTooltip("Place a copy with the selected prefab's current layout and finishes.");
+    @deconstructMaterialPrefab = kit.AddButton("Deconstruct prefab");
+    deconstructMaterialPrefab.SetTooltip("Keep every piece in place and make it independently editable.");
+    kit.NewRow();
     ResetPrefabPage();
 }
 
@@ -87,6 +98,60 @@ void ResetPrefabPage()
     materialPrefabInfo.text = "";
     materialPrefabName.value = "";
     materialPrefabList.selected = 0;
+    copyPlacedMaterialPrefab.visible = false;
+    deconstructMaterialPrefab.visible = false;
+}
+
+void RememberPlacedMaterialPrefab(const array<int> &in pieces)
+{
+    PlacedMaterialPrefab placed;
+    placed.pieces = pieces;
+    placedMaterialPrefabs.insertLast(placed);
+}
+
+int SelectedPlacedMaterialPrefab(const array<int> &in selection)
+{
+    if (selection.length() < 2) return -1;
+    for (uint i = 0; i < placedMaterialPrefabs.length(); i++)
+        if (SamePieceSelection(selection, placedMaterialPrefabs[i].pieces)) return int(i);
+    return -1;
+}
+
+void CopyPlacedMaterialPrefab(const array<int> &in selection)
+{
+    string file = NewMaterialPrefabName(temporaryMaterialPrefix), reply;
+    string original = ReadPlacedSnapshot(file, selection.length());
+    if (original == "")
+    {
+        materialPrefabStatus.text = "Ballest could not read the selected prefab.";
+        return;
+    }
+    array<int>@ copies = Prefabs::Spawn(file, reply);
+    string copied = copies.length() == selection.length() ? ReadPlacedSnapshot(file, copies.length()) : "";
+    bool verified = SameMaterialItemStates(original, copied);
+    array<MaterialPiece> sourcePoses, copyPoses;
+    if (verified && ReadReplacementPieces(selection, sourcePoses) && ReadReplacementPieces(copies, copyPoses))
+    {
+        double x = 0, y = 0, z = 0;
+        for (uint i = 0; i < sourcePoses.length(); i++)
+        {
+            x += sourcePoses[i].x - copyPoses[i].x;
+            y += sourcePoses[i].y - copyPoses[i].y;
+            z += sourcePoses[i].z - copyPoses[i].z;
+        }
+        double count = sourcePoses.length();
+        verified = SameMaterialLayout(sourcePoses, copyPoses, x / count, y / count, z / count);
+    }
+    else verified = false;
+    if (verified) RememberPlacedMaterialPrefab(copies);
+    else
+    {
+        if (!copies.isEmpty()) DeleteMaterialPieces(copies);
+        Editor::Select(selection);
+    }
+    FinishTemporaryPrefab(file, "");
+    materialPrefabStatus.text = verified ? "Copied " + copies.length() + " pieces with their current finishes." :
+        "Could not verify the copied layout and finishes. The original prefab remains in place.";
 }
 
 bool SamePrefabFilename(const string &in a, const string &in b)
@@ -239,6 +304,21 @@ void UpdatePrefabPage(bool editing)
     selectionPrefabName.visible = editing && namingSelectionPrefab;
     confirmSelectionSave.visible = selectionPrefabName.visible;
     cancelSelectionSave.visible = selectionPrefabName.visible;
+    array<int>@ selection = Editor::Selection();
+    int selectedPlaced = CanChangeMaterials(editing) && !confirming && !namingSelectionPrefab ?
+                         SelectedPlacedMaterialPrefab(selection) : -1;
+    copyPlacedMaterialPrefab.visible = selectedPlaced >= 0;
+    deconstructMaterialPrefab.visible = selectedPlaced >= 0 && selection.length() <= maxFinishSelection;
+    if (copyPlacedMaterialPrefab.visible && copyPlacedMaterialPrefab.Clicked())
+    {
+        CopyPlacedMaterialPrefab(selection);
+        return;
+    }
+    if (deconstructMaterialPrefab.visible && deconstructMaterialPrefab.Clicked())
+    {
+        BeginLooseReplacement(selection, "", "");
+        return;
+    }
     if (editing && beginSelectionSave.Clicked())
     {
         if (ValidatePrefabSelection())
@@ -292,6 +372,7 @@ void UpdatePrefabPage(bool editing)
     {
         string reply;
         array<int>@ pieces = Prefabs::Spawn(file, reply);
+        if (!pieces.isEmpty()) RememberPlacedMaterialPrefab(pieces);
         materialPrefabStatus.text = pieces.isEmpty() ? "Couldn't place the saved prefab." :
             "Placed " + MaterialPrefabLabel(file) + " in front of the camera.";
         if (pieces.isEmpty()) Log::Info(reply);
