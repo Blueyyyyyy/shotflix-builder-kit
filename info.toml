@@ -1,6 +1,6 @@
 [meta]
 name = "ShotFlix Builder Kit"
-version = "0.3.22"
+version = "0.3.23"
 author = "ShotFlix"
 description = "Build with hidden materials. Find and remove duplicates. Save private track notes. Reuse builds across maps."
 min_host = "0.38.0"

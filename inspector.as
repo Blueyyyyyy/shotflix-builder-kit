@@ -113,7 +113,7 @@ void DeleteDuplicateCopies()
     uint after = Editor::Pieces().length();
     ResetInspector();
     uint removed = before >= after ? before - after : 0;
-    inspectorStatus.text = removed == requested ? "Deleted " + removed + (removed == 1 ? " extra copy." : " extra copies.") + " Use the editor’s Undo to restore them." :
+    inspectorStatus.text = removed == requested ? "Deleted " + removed + (removed == 1 ? " extra copy." : " extra copies.") + " Use the editor's Undo to restore them." :
                            "" + removed + " of " + requested + " copies deleted. Scan again to refresh.";
 }
 
@@ -166,7 +166,7 @@ void UpdateInspector(bool editing)
         previousFingerprint = "";
         keeperIndex = -1;
         scanActive = true;
-        inspectorStatus.text = "Scanning " + scanList.length() + " pieces…";
+        inspectorStatus.text = "Scanning " + scanList.length() + " pieces...";
     }
     if (!scanActive) return;
 

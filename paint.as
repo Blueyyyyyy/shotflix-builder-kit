@@ -1,6 +1,7 @@
 UI::Text@ pieceSummary, materialChoice, materialStatus;
 UI::Button@ openFinishes, placeCopies, undoReplacement, restoreOriginal;
 UI::Button@ backToPaint, catalogUndo, catalogRestore;
+UI::Button@ confirmFinish, cancelFinish;
 UI::Button@ saveFinishedPrefab, saveAndPlacePrefab, cancelPrefabSave;
 UI::Text@ categoryMaterialsHeading;
 UI::TextInput@ finishedPrefabName;
@@ -11,6 +12,9 @@ array<uint> catalogFinishIndices;
 UI::Button@ previousFinishPage, nextFinishPage;
 UI::Text@ finishPageLabel, catalogStatus;
 const uint finishPageSize = 16;
+const uint confirmFinishAbove = 16;
+const uint maxFinishSelection = 128;
+array<int> pendingFinishSelection;
 uint finishPageIndex;
 uint lastSelectionCount = 0xffffffff;
 double nextSelectionCheck;
@@ -30,8 +34,8 @@ string SelectedFinishPath()
 void BuildPaintPage()
 {
     @pieceSummary = KitText("Select a piece to change its finish.", 17);
-    KitText("Select one ordinary piece and click a finish to replace it in place. Select two or more pieces to save a prefab with their current finishes.");
-    KitText("A replacement can take several Ctrl+Z steps and may regroup pieces. Use the kitâ€™s Undo last replacement or Restore original finish.", 14);
+    KitText("Select one or more pieces and click a finish to apply it in place. Select two or more pieces to save a prefab with their current finishes.");
+    KitText("A replacement can take several Ctrl+Z steps and may regroup pieces. Use the kit's Undo last replacement or Restore original finish.", 14);
     @materialChoice = KitText("Choose a finish.");
     @openFinishes = kit.AddButton("Choose material");
     @placeCopies = kit.AddButton("Save selection as prefab");
@@ -64,6 +68,7 @@ void SetPrefabSaveControls(bool visible)
 void ResetMaterialPage()
 {
     materialStatus.text = "";
+    pendingFinishSelection.resize(0);
     namingFinishedPrefab = false;
     finishedPrefabName.value = "";
     SetPrefabSaveControls(false);
@@ -102,6 +107,12 @@ void BuildMaterialCatalogHeader()
     kit.NewRow();
     @catalogStatus = kit.AddText("Click a finish to apply it to the selection.", 14);
     catalogStatus.SetWidth(458);
+    catalogStatus.SetWrap(true);
+    kit.NewRow();
+    @confirmFinish = kit.AddButton("Apply to selection");
+    @cancelFinish = kit.AddButton("Cancel");
+    confirmFinish.visible = false;
+    cancelFinish.visible = false;
     kit.NewRow();
     SetMaterialCatalogHeaderVisible(false);
 }
@@ -115,6 +126,10 @@ void SetMaterialCatalogHeaderVisible(bool visible)
     {
         catalogUndo.visible = false;
         catalogRestore.visible = false;
+        if (!pendingFinishSelection.isEmpty()) materialStatus.text = "";
+        pendingFinishSelection.resize(0);
+        confirmFinish.visible = false;
+        cancelFinish.visible = false;
     }
 }
 
@@ -127,7 +142,7 @@ void RefreshFinishPage()
     previousFinishPage.visible = finishPageIndex > 0;
     nextFinishPage.visible = end < count;
     finishPageLabel.visible = pages > 1;
-    finishPageLabel.text = "Page " + (finishPageIndex + 1) + " of " + pages + " Â· " + (start + 1) + "â€“" + end + " of " + count;
+    finishPageLabel.text = "Page " + (finishPageIndex + 1) + " of " + pages + " (" + (start + 1) + "-" + end + " of " + count + ")";
     for (uint i = 0; i < finishRows.length(); i++)
     {
         uint position = start + i;
@@ -158,10 +173,16 @@ void SelectMaterialFinish(int index, bool editing)
 {
     selectedFinish = index;
     materialChoice.text = SelectedFinishName();
-    if (Editor::Selection().length() != 1)
-        materialStatus.text = "Select exactly one piece to apply " + SelectedFinishName() + ".";
+    pendingFinishSelection.resize(0);
+    array<int>@ selection = Editor::Selection();
+    if (CanChangeMaterials(editing) && selection.length() > confirmFinishAbove && selection.length() <= maxFinishSelection)
+    {
+        pendingFinishSelection = selection;
+        pendingFinishSelection.sortAsc();
+        materialStatus.text = "Apply " + SelectedFinishName() + " to " + selection.length() + " selected pieces?";
+    }
     else
-        ApplyMaterialFinish(editing);
+        ApplyMaterialFinish(editing, selection);
 }
 
 bool CanChangeMaterials(bool editing)
@@ -177,6 +198,21 @@ void UpdateMaterialCatalog(bool editing)
         return;
     }
     bool canChange = CanChangeMaterials(editing);
+    if (!pendingFinishSelection.isEmpty())
+    {
+        array<int>@ current = Editor::Selection();
+        current.sortAsc();
+        if (!canChange || current != pendingFinishSelection || cancelFinish.Clicked())
+        {
+            pendingFinishSelection.resize(0);
+            materialStatus.text = "";
+        }
+        else if (confirmFinish.Clicked())
+        {
+            pendingFinishSelection.resize(0);
+            ApplyMaterialFinish(editing, current);
+        }
+    }
     if (catalogUndo.Clicked() && catalogUndo.visible && canChange)
         UndoMaterialReplacement(false);
     if (catalogRestore.Clicked() && catalogRestore.visible && canChange)
@@ -203,7 +239,9 @@ void UpdateMaterialCatalog(bool editing)
         SelectMaterialFinish(int(catalogFinishIndices[finishPageIndex * finishPageSize + i]), editing);
         break;
     }
-    string hint = "Click a finish to apply it to one selected piece.";
+    confirmFinish.visible = !pendingFinishSelection.isEmpty();
+    cancelFinish.visible = confirmFinish.visible;
+    string hint = "Click a finish to apply it to the selection.";
     string status = materialStatus.text == "" ? hint : materialStatus.text;
     if (catalogStatus.text != status) catalogStatus.text = status;
 }
@@ -284,33 +322,55 @@ string ReplacePrefabMaterials(const string &in source, const string &in replacem
     return ClearPrefabPaint(output);
 }
 
-bool ApplyMaterialFinish(bool editing)
+bool ApplyMaterialFinish(bool editing, const array<int> &in selection)
 {
     if (!CanChangeMaterials(editing))
     {
         materialStatus.text = "Open a local map in the editor first.";
         return false;
     }
-    array<int>@ selection = Editor::Selection();
-    if (selection.length() != 1 || selectedFinish < 0)
+    if (selection.isEmpty() || selectedFinish < 0)
     {
-        materialStatus.text = "Select one piece and choose a finish.";
+        materialStatus.text = "Select one or more pieces and choose a finish.";
+        return false;
+    }
+    if (selection.length() > maxFinishSelection)
+    {
+        materialStatus.text = "Select up to " + maxFinishSelection + " pieces per finish change.";
         return false;
     }
     array<MaterialPiece> originals;
     if (!ReadReplacementPieces(selection, originals))
     {
-        materialStatus.text = "This piece uses gameplay logic or its visible mesh can’t be safely replaced. Select a supported editor piece.";
+        materialStatus.text = "At least one selected piece does not support finish changes. Select only supported pieces.";
         return false;
     }
 
     string name = NewMaterialPrefabName(temporaryMaterialPrefix);
-    string original = ExportSingleMaterialPiece(name, selection[0], originals[0]);
+    string original, reply;
+    uint count = selection.length() == 1 ? 2 : selection.length();
+    if (selection.length() == 1)
+        original = ExportSingleMaterialPiece(name, selection[0], originals[0]);
+    else if (!Prefabs::Save(name, false, reply))
+    {
+        materialStatus.text = "Ballest could not save the selected pieces for replacement.";
+        Log::Info(reply);
+        return false;
+    }
+    else
+    {
+        original = Prefabs::Read(name);
+        if (Json::Count(original, "items") != int(count))
+        {
+            FinishTemporaryPrefab(name, "Ballest could not export the entire selection.");
+            return false;
+        }
+    }
     if (original == "") return false;
     string asset = SelectedFinishPath();
-    if (VerifyPlacedFinish(original, asset, 2))
+    if (VerifyPlacedFinish(original, asset, count))
     {
-        FinishTemporaryPrefab(name, "The piece already uses " + SelectedFinishName() + ".");
+        FinishTemporaryPrefab(name, "The selection already uses " + SelectedFinishName() + ".");
         return true;
     }
     int slots;
@@ -327,7 +387,6 @@ bool ApplyMaterialFinish(bool editing)
         Log::Info(failure);
         return false;
     }
-    string reply;
     array<int>@ copies = Prefabs::Spawn(name, reply);
     ReplaceMaterialPieces(selection, originals, copies, name, original);
     return true;
@@ -351,7 +410,7 @@ bool SaveMaterialPrefab(bool editing, bool place, const string &in label)
     }
     if (!Prefabs::Save(file, false, reply))
     {
-        materialStatus.text = "This selection couldnâ€™t be saved as a prefab.";
+        materialStatus.text = "This selection couldn't be saved as a prefab.";
         Log::Info(reply);
         return false;
     }

@@ -14,11 +14,11 @@ Click **Minimize** to tuck the kit away while you build. The small **+** button 
 
 ## Materials
 
-1. Select one ordinary piece in a local map.
-2. Open **Materials** and click **Choose material**. Click a finish to replace the piece in its original position. The catalog stays open and the replacement stays selected.
-3. Click **Undo last replacement** to go back one change or **Restore original finish** to go back to the finish you started with. Applying a finish to a different piece starts a new set of changes.
+1. Select one or more supported pieces in a local map. Hold **Shift** while clicking to add pieces to your selection.
+2. Open **Materials** and click **Choose material**. Click a finish to apply it to every selected piece in its original position. The catalog stays open and the replacement pieces stay selected. Selections of 17 to 128 pieces ask for confirmation.
+3. Click **Undo last replacement** to go back one change or **Restore original finish** to go back to each piece's starting finish. Changing the selection starts a new set of changes when you apply the next finish.
 
-A finish change uses the editorâ€™s prefab workflow to replace the piece. It can change group membership and create several native undo steps. A single **Ctrl+Z** can bring the original back on top of its replacement. Use the kitâ€™s two undo buttons for material changes.
+A finish change uses the editor's prefab workflow to replace the piece. It can change group membership and create several native undo steps. A single **Ctrl+Z** can bring the original back on top of its replacement. Use the kit's two undo buttons for material changes.
 
 The catalog includes wood, glass, metals, concrete, ball and effect finishes, and finishes from the stadium and track assets. These are built-in game materials that are usually hidden from the editor's standard paint palette. Finishes have their own textures, colors, and transparency. The regular editor swatches can replace the selected finish, so choose a variant in the kit if you want to keep its wood grain or glass look.
 
@@ -34,7 +34,7 @@ Review the highlights before choosing **Delete highlighted copies**. Confirming 
 
 Click **Use current track**, or enter a name and click **Open named track**. Click **New note**, enter a title and your note, then click **Save note**. Choose a track under **Saved tracks** and select a note to read it, edit it, or delete it. **Delete track folder** removes that track and its notes from the kit after confirmation.
 
-Notes stay on your PC. **Copy note** copies the selected noteâ€™s title and body. Use the kit to manage individual notes and track folders.
+Notes stay on your PC. **Copy note** copies the selected note's title and body. Use the kit to manage individual notes and track folders.
 
 ## Prefabs
 
@@ -50,13 +50,19 @@ For other bugs, tag me there with the tab you were using, the steps that reprodu
 
 ## Updates
 
+### 0.3.23
+
+- I brought back applying a finish to multiple selected pieces at once. I added confirmation for larger selections and kept both material undo buttons working for the whole selection.
+- I fixed the broken punctuation in the Materials tab and made status messages wrap inside the panel.
+- I tested finish changes on a bevel bumper, bevel cap, bowl, tube, and cylinder in the local editor.
+
 ### 0.3.22
 
 - I expanded material replacement to more ordinary editor pieces, including bowls, tubes, bevel pieces, and scenery geometry.
 - I kept all 370 original finishes and limited finish changes to one selected piece at a time.
 - I limited duplicate deletion to ordinary geometry and kept the count for the whole map.
 - I gave temporary material prefabs their own prefix and clean up leftover files when I first open a local editor map. Previously saved prefabs keep their names.
-- I reduced undo tracking to one map scan per editor history change and documented the editorâ€™s undo and grouping behavior. The kit still has buttons to undo the most recent replacement or restore the original finish.
+- I reduced undo tracking to one map scan per editor history change and documented the editor's undo and grouping behavior. The kit still has buttons to undo the most recent replacement or restore the original finish.
 - I replaced the hard-coded notes file shortcut with **Copy note**.
 
 ### 0.3.18

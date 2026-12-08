@@ -127,7 +127,7 @@ bool MaterialPrefabNameTaken(const string &in file)
 
 string MaterialPrefabNameHelp()
 {
-    return "Enter 1–" + (64 - materialPrefabPrefix.length()) + " characters. Use letters, numbers, spaces, hyphens, or underscores.";
+    return "Enter 1-" + (64 - materialPrefabPrefix.length()) + " characters. Use letters, numbers, spaces, hyphens, or underscores.";
 }
 
 string NewMaterialPrefabName(const string &in prefix = materialPrefabPrefix)
@@ -170,7 +170,7 @@ void SaveSelectionPrefab(const string &in label)
     }
     if (!Prefabs::Save(file, false, reply))
     {
-        materialPrefabStatus.text = "Couldn’t save this selection as a prefab.";
+        materialPrefabStatus.text = "Couldn't save this selection as a prefab.";
         Log::Info(reply);
         return;
     }
@@ -205,7 +205,7 @@ void RenameSavedMaterialPrefab(const string &in oldFile, const string &in label)
     if (result != "" || Prefabs::Read(newFile) != data)
     {
         RefreshMaterialPrefabs(oldFile);
-        materialPrefabStatus.text = "Couldn’t verify the renamed file. The original prefab is still saved.";
+        materialPrefabStatus.text = "Couldn't verify the renamed file. The original prefab is still saved.";
         if (result != "") Log::Info(result);
         return;
     }
@@ -274,7 +274,7 @@ void UpdatePrefabPage(bool editing)
         string reply;
         bool removed = Prefabs::Delete(file, reply);
         RefreshMaterialPrefabs(removed ? "" : file);
-        materialPrefabStatus.text = removed ? "Deleted " + MaterialPrefabLabel(file) + "." : "Couldn’t delete the prefab file.";
+        materialPrefabStatus.text = removed ? "Deleted " + MaterialPrefabLabel(file) + "." : "Couldn't delete the prefab file.";
         if (!removed) Log::Info(reply);
         return;
     }
@@ -282,7 +282,7 @@ void UpdatePrefabPage(bool editing)
     if (deleteMaterialPrefab.Clicked())
     {
         pendingMaterialPrefabDelete = file;
-        materialPrefabStatus.text = "Permanently delete the saved prefab “" + MaterialPrefabLabel(file) + "”?";
+        materialPrefabStatus.text = "Permanently delete the saved prefab '" + MaterialPrefabLabel(file) + "'?";
         return;
     }
     bool submitted = materialPrefabName.Submitted();
@@ -292,7 +292,7 @@ void UpdatePrefabPage(bool editing)
     {
         string reply;
         array<int>@ pieces = Prefabs::Spawn(file, reply);
-        materialPrefabStatus.text = pieces.isEmpty() ? "Couldn’t place the saved prefab." :
+        materialPrefabStatus.text = pieces.isEmpty() ? "Couldn't place the saved prefab." :
             "Placed " + MaterialPrefabLabel(file) + " in front of the camera.";
         if (pieces.isEmpty()) Log::Info(reply);
     }

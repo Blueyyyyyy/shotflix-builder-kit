@@ -264,7 +264,7 @@ void UpdateNotes(bool editing)
     {
         TrackNote@ note = folderNotes[activeNote];
         noteStatus.text = Host::SetClipboard(note.title + "\n\n" + note.body) ?
-            "Copied the selected note." : "The note couldn’t be copied.";
+            "Copied the selected note." : "The note couldn't be copied.";
     }
     if (noteFolders.Changed() && noteFolders.selected > 0 &&
         uint(noteFolders.selected) <= savedFolders.length())
@@ -298,13 +298,13 @@ void UpdateNotes(bool editing)
     if (deleteNote.Clicked() && activeNote >= 0)
     {
         pendingNoteDelete = true;
-        noteStatus.text = "Delete “" + folderNotes[activeNote].title + "”?";
+        noteStatus.text = "Delete '" + folderNotes[activeNote].title + "'?";
         RefreshNoteActions();
     }
     if (deleteFolder.Clicked() && currentNoteFolder != "")
     {
         pendingFolderDelete = true;
-        noteStatus.text = "Delete “" + currentNoteFolder + "” and all its notes?";
+        noteStatus.text = "Delete '" + currentNoteFolder + "' and all its notes?";
         RefreshNoteActions();
     }
     if (cancelNoteDelete.Clicked())
