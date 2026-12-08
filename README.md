@@ -18,11 +18,11 @@ Click **Minimize** to tuck the kit away while you build. The small **+** button 
 2. Open **Materials** and click **Choose material**. Click a finish to replace the piece in its original position. The catalog stays open and the replacement stays selected.
 3. Click **Undo last replacement** to go back one change or **Restore original finish** to go back to the finish you started with. Applying a finish to a different piece starts a new set of changes.
 
-A finish change uses the editor’s prefab workflow to replace the piece. It can change group membership and create several native undo steps. A single **Ctrl+Z** can bring the original back on top of its replacement. Use the kit’s two undo buttons for material changes.
+A finish change uses the editorâ€™s prefab workflow to replace the piece. It can change group membership and create several native undo steps. A single **Ctrl+Z** can bring the original back on top of its replacement. Use the kitâ€™s two undo buttons for material changes.
 
 The catalog includes wood, glass, metals, concrete, ball and effect finishes, and finishes from the stadium and track assets. These are built-in game materials that are usually hidden from the editor's standard paint palette. Finishes have their own textures, colors, and transparency. The regular editor swatches can replace the selected finish, so choose a variant in the kit if you want to keep its wood grain or glass look.
 
-Start with ordinary ramps, tracks, pipes, rails, flat glass, and shapes. Compatibility and visibility vary by piece and finish. Some animated, transparent, or effect materials can add rendering cost when used on many pieces.
+Choose ordinary ramps, tracks, pipes, rails, shapes, bowls, tubes, bevel pieces, bumpers, tunnels, or supported glass and scenery pieces. Gameplay and special-rendered pieces such as checkpoints, working lights, moving machinery, decals, and hazards require a different editing path. Compatibility and visibility vary by piece and finish. Some animated, transparent, or effect materials can add rendering cost when used on many pieces.
 
 ## Build Inspector
 
@@ -34,7 +34,7 @@ Review the highlights before choosing **Delete highlighted copies**. Confirming 
 
 Click **Use current track**, or enter a name and click **Open named track**. Click **New note**, enter a title and your note, then click **Save note**. Choose a track under **Saved tracks** and select a note to read it, edit it, or delete it. **Delete track folder** removes that track and its notes from the kit after confirmation.
 
-Notes stay on your PC. **Copy note** copies the selected note’s title and body. Use the kit to manage individual notes and track folders.
+Notes stay on your PC. **Copy note** copies the selected noteâ€™s title and body. Use the kit to manage individual notes and track folders.
 
 ## Prefabs
 
@@ -50,12 +50,13 @@ For other bugs, tag me there with the tab you were using, the steps that reprodu
 
 ## Updates
 
-### 0.3.21
+### 0.3.22
 
+- I expanded material replacement to more ordinary editor pieces, including bowls, tubes, bevel pieces, and scenery geometry.
 - I kept all 370 original finishes and limited finish changes to one selected piece at a time.
 - I limited duplicate deletion to ordinary geometry and kept the count for the whole map.
 - I gave temporary material prefabs their own prefix and clean up leftover files when I first open a local editor map. Previously saved prefabs keep their names.
-- I reduced undo tracking to one map scan per editor history change and documented the editor’s undo and grouping behavior. The kit still has buttons to undo the most recent replacement or restore the original finish.
+- I reduced undo tracking to one map scan per editor history change and documented the editorâ€™s undo and grouping behavior. The kit still has buttons to undo the most recent replacement or restore the original finish.
 - I replaced the hard-coded notes file shortcut with **Copy note**.
 
 ### 0.3.18

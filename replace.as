@@ -21,11 +21,25 @@ bool IsMaterialPieceClass(const string &in kind)
            kind.findFirst("Bevel_Rail") == 0 || kind == "MP_FlatGlassPlane_C";
 }
 
+bool CanReplaceMaterialClass(const string &in kind)
+{
+    // These are visible editor pieces that use the same mesh/prefab workflow.
+    // Keep the narrower duplicate-deletion rules separate.
+    return IsMaterialPieceClass(kind) ||
+           kind.findFirst("Bevel_") == 0 || kind.findFirst("BP_Bevel_") == 0 ||
+           kind.findFirst("BP_Bowl_") == 0 || kind.findFirst("BP_GlossyRed_") == 0 ||
+           kind.findFirst("MP_RoundedGlassPlane") == 0 ||
+           kind.findFirst("MP_SM_") == 0 || kind.findFirst("MP_ShallowBowl") == 0 ||
+           kind == "MP_TunnelHalf_C" || kind == "MP_RoundedBumper_C" ||
+           kind == "MP_FlatRing_C" || kind == "MP_RoundedTorus_C" ||
+           kind == "MP_Cone_C" || kind == "MP_Pyramid_C" || kind == "BP_Misc_Pinched1_C";
+}
+
 bool ReadMaterialPiece(int id, MaterialPiece@ piece)
 {
     piece.kind = Editor::PieceClass(id);
     // Gameplay objects and links to other actors do not survive a prefab round trip.
-    return IsMaterialPieceClass(piece.kind) && Editor::GetLocation(id, piece.x, piece.y, piece.z) &&
+    return CanReplaceMaterialClass(piece.kind) && Editor::GetLocation(id, piece.x, piece.y, piece.z) &&
            Editor::GetRotation(id, piece.pitch, piece.yaw, piece.roll) &&
            Editor::GetScale(id, piece.sx, piece.sy, piece.sz);
 }
@@ -106,8 +120,8 @@ string ExportSingleMaterialPiece(const string &in name, int original, const Mate
         for (uint i = 0; i < temporary.length(); i++)
             if (remaining.find(temporary[i]) >= 0)
             {
-                if (saved) FinishTemporaryPrefab(name, "The temporary reference piece couldn’t be removed.");
-                else materialStatus.text = "The temporary reference piece couldn’t be removed.";
+                if (saved) FinishTemporaryPrefab(name, "The temporary reference piece couldnâ€™t be removed.");
+                else materialStatus.text = "The temporary reference piece couldnâ€™t be removed.";
                 Editor::Select(temporary);
                 return "";
             }
@@ -116,8 +130,8 @@ string ExportSingleMaterialPiece(const string &in name, int original, const Mate
     if (!saved)
     {
         materialStatus.text = reply == "The prefab file could not be saved." ?
-            "Couldn’t save the temporary prefab. Check that Ballest can write to its save folder." :
-            "Couldn’t read the selected piece for replacement.";
+            "Couldnâ€™t save the temporary prefab. Check that Ballest can write to its save folder." :
+            "Couldnâ€™t read the selected piece for replacement.";
         if (reply != "") Log::Info(reply);
         return "";
     }
@@ -150,7 +164,7 @@ string ExportSingleMaterialPiece(const string &in name, int original, const Mate
             }
         }
     }
-    FinishTemporaryPrefab(name, "Couldn’t isolate the selected piece for replacement.");
+    FinishTemporaryPrefab(name, "Couldnâ€™t isolate the selected piece for replacement.");
     return "";
 }
 
@@ -326,14 +340,14 @@ void ReplaceMaterialPieces(const array<int> &in originals, const array<MaterialP
     if (AlignMaterialPieces(originals, targets, spawned)) after = ReadPlacedSnapshot(prefab, spawned.length());
     if (!VerifyPlacedFinish(after, SelectedFinishPath(), spawned.length()))
     {
-        CancelMaterialReplacement(originals, spawned, prefab, "Couldn’t verify the new positions or finish.");
+        CancelMaterialReplacement(originals, spawned, prefab, "Couldnâ€™t verify the new positions or finish.");
         return;
     }
     array<int> finished;
     if (!CommitMaterialPieces(originals, spawned, finished))
     {
         ClearMaterialReplacementHistory();
-        FinishTemporaryPrefab(prefab, "The replacement was incomplete. Use the editor’s undo history to revert.");
+        FinishTemporaryPrefab(prefab, "The replacement was incomplete. Use the editorâ€™s undo history to revert.");
         return;
     }
     if (!continueHistory) undoMaterialOriginal = before;
@@ -508,13 +522,13 @@ void UndoMaterialReplacement(bool restoreOriginal)
         if (exact && Prefabs::Save(prefab, false, reply)) sample = Prefabs::Read(prefab);
         else
         {
-            materialStatus.text = "Couldn’t read the finished pieces to undo the replacement.";
+            materialStatus.text = "Couldnâ€™t read the finished pieces to undo the replacement.";
             return;
         }
     }
     if (sample == "")
     {
-        if (!single) FinishTemporaryPrefab(prefab, "Couldn’t read the finished pieces to undo the replacement.");
+        if (!single) FinishTemporaryPrefab(prefab, "Couldnâ€™t read the finished pieces to undo the replacement.");
         return;
     }
     if (!SameMaterialItemStates(undoMaterialAfter, sample))
@@ -526,7 +540,7 @@ void UndoMaterialReplacement(bool restoreOriginal)
     string error = Prefabs::Write(prefab, target);
     if (error != "")
     {
-        FinishTemporaryPrefab(prefab, "Couldn’t prepare the original pieces.");
+        FinishTemporaryPrefab(prefab, "Couldnâ€™t prepare the original pieces.");
         Log::Info(error);
         return;
     }
@@ -537,7 +551,7 @@ void UndoMaterialReplacement(bool restoreOriginal)
     if (AlignMaterialPieces(undoMaterialPieces, targets, spawned)) restored = ReadPlacedSnapshot(prefab, spawned.length());
     if (!SameMaterialItemStates(target, restored))
     {
-        CancelMaterialReplacement(undoMaterialPieces, spawned, prefab, "Couldn’t verify the restored pieces.");
+        CancelMaterialReplacement(undoMaterialPieces, spawned, prefab, "Couldnâ€™t verify the restored pieces.");
         return;
     }
 
@@ -551,5 +565,5 @@ void UndoMaterialReplacement(bool restoreOriginal)
         TrackMaterialReplacement(finished, restored);
     }
     FinishTemporaryPrefab(prefab, restoredAll ? (restoreOriginal ? "Restored the original finish." : "Undid the last material replacement.") :
-        "The restore was incomplete. Use the editor’s undo history to revert.");
+        "The restore was incomplete. Use the editorâ€™s undo history to revert.");
 }

@@ -31,7 +31,7 @@ void BuildPaintPage()
 {
     @pieceSummary = KitText("Select a piece to change its finish.", 17);
     KitText("Select one ordinary piece and click a finish to replace it in place. Select two or more pieces to save a prefab with their current finishes.");
-    KitText("A replacement can take several Ctrl+Z steps and may regroup pieces. Use the kit’s Undo last replacement or Restore original finish.", 14);
+    KitText("A replacement can take several Ctrl+Z steps and may regroup pieces. Use the kitâ€™s Undo last replacement or Restore original finish.", 14);
     @materialChoice = KitText("Choose a finish.");
     @openFinishes = kit.AddButton("Choose material");
     @placeCopies = kit.AddButton("Save selection as prefab");
@@ -127,7 +127,7 @@ void RefreshFinishPage()
     previousFinishPage.visible = finishPageIndex > 0;
     nextFinishPage.visible = end < count;
     finishPageLabel.visible = pages > 1;
-    finishPageLabel.text = "Page " + (finishPageIndex + 1) + " of " + pages + " · " + (start + 1) + "–" + end + " of " + count;
+    finishPageLabel.text = "Page " + (finishPageIndex + 1) + " of " + pages + " Â· " + (start + 1) + "â€“" + end + " of " + count;
     for (uint i = 0; i < finishRows.length(); i++)
     {
         uint position = start + i;
@@ -300,7 +300,7 @@ bool ApplyMaterialFinish(bool editing)
     array<MaterialPiece> originals;
     if (!ReadReplacementPieces(selection, originals))
     {
-        materialStatus.text = "Replace in place works on ordinary ramps, tracks, pipes, rails, glass and shapes.";
+        materialStatus.text = "This piece uses gameplay logic or its visible mesh can’t be safely replaced. Select a supported editor piece.";
         return false;
     }
 
@@ -351,7 +351,7 @@ bool SaveMaterialPrefab(bool editing, bool place, const string &in label)
     }
     if (!Prefabs::Save(file, false, reply))
     {
-        materialStatus.text = "This selection couldn’t be saved as a prefab.";
+        materialStatus.text = "This selection couldnâ€™t be saved as a prefab.";
         Log::Info(reply);
         return false;
     }
