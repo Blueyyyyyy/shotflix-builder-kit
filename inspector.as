@@ -7,13 +7,13 @@ array<string> fingerprints;
 string previousFingerprint;
 int keeperIndex = -1;
 array<int> groupIndices;
-string scanMap;
 bool scanActive, fingerprintsSorted, removalPending;
-uint scanIndex, matchIndex, markIndex;
+uint scanIndex, matchIndex, markIndex, unverifiedGroups;
+int scanMapNumber;
 
 void BuildInspectorPage()
 {
-    KitText("Scan ordinary geometry for pieces that share a class, position, rotation, and scale.");
+    KitText("Find stacked duplicates across the editor. Start pads and goal rings are protected.");
     @countPieces = kit.AddButton("Count pieces");
     @scanPieces = kit.AddButton("Find and highlight");
     @clearMarks = kit.AddButton("Clear highlights");
@@ -37,7 +37,7 @@ void SetRemovalControls(bool confirming)
 void ResetInspector()
 {
     if (!scanActive && outlined.length() == 0 && suspects.length() == 0) return;
-    if (Editor::IsOpen() && !Editor::IsTesting() && Editor::MapName() == scanMap)
+    if (Editor::IsOpen() && !Editor::IsTesting() && Host::MapNumber() == scanMapNumber)
     {
         array<int>@ selected = Editor::Selection();
         for (uint i = 0; i < outlined.length(); i++)
@@ -51,7 +51,7 @@ void ResetInspector()
     groupIndices.resize(0);
     @scanList = null;
     scanActive = false;
-    scanMap = "";
+    scanMapNumber = -1;
     SetRemovalControls(false);
 }
 
@@ -66,11 +66,18 @@ int AngleBucket(double angle)
     return key < 0 ? key + 3600 : key;
 }
 
+bool IsProtectedCoursePiece(const string &in kind)
+{
+    // Ballest uses BP_Checkpoint_C for both goal rings and the final ring.
+    return kind.findFirst("PlayerStart") >= 0 || kind.findFirst("Finish") >= 0 ||
+           kind.findFirst("Goal") >= 0 || kind == "BP_Checkpoint_C";
+}
+
 string PieceFingerprint(int id)
 {
     double x, y, z, pitch, yaw, roll, sx, sy, sz;
     string kind = Editor::PieceClass(id);
-    if (!IsMaterialPieceClass(kind) || !Editor::GetLocation(id, x, y, z) ||
+    if (kind == "" || IsProtectedCoursePiece(kind) || !Editor::GetLocation(id, x, y, z) ||
         !Editor::GetRotation(id, pitch, yaw, roll) || !Editor::GetScale(id, sx, sy, sz))
         return "";
     return kind + "|" + Bucket(x, 10) + "," + Bucket(y, 10) + "," + Bucket(z, 10) +
@@ -78,11 +85,50 @@ string PieceFingerprint(int id)
            "|" + Bucket(sx, 1000) + "," + Bucket(sy, 1000) + "," + Bucket(sz, 1000);
 }
 
+bool MatchingEditorPieceData(const array<int> &in ids)
+{
+    // Read the game's own prefab records for a stack. Ignore relative transforms,
+    // which are already checked in world space. Require identical saved properties
+    // and finishes for pieces outside the ordinary geometry rules.
+    array<int>@ prior = Editor::Selection();
+    Editor::Select(ids);
+    array<int>@ selected = Editor::Selection();
+    bool matches = selected.length() == ids.length();
+    for (uint i = 0; i < ids.length() && matches; i++)
+        matches = selected.find(ids[i]) >= 0;
+
+    if (matches)
+    {
+        string file = NewMaterialPrefabName(temporaryMaterialPrefix), reply;
+        matches = Prefabs::Save(file, false, reply);
+        if (matches)
+        {
+            array<string> records;
+            matches = ReadMaterialItemStates(Prefabs::Read(file), records) && records.length() == ids.length();
+            for (uint i = 1; i < records.length() && matches; i++)
+                matches = records[i] == records[0];
+            if (!Prefabs::Delete(file, reply)) Log::Info(reply);
+        }
+    }
+    Editor::Select(prior);
+    return matches;
+}
+
 void FinishDuplicateGroup()
 {
     if (groupIndices.length() > 1)
     {
         int keeper = scanList[keeperIndex];
+        array<int> stack;
+        for (uint i = 0; i < groupIndices.length(); i++) stack.insertLast(scanList[groupIndices[i]]);
+        bool ordinary = IsMaterialPieceClass(Editor::PieceClass(keeper));
+        if (!ordinary && (Together::NetMode() != "standalone" || !MatchingEditorPieceData(stack)))
+        {
+            unverifiedGroups++;
+            groupIndices.resize(0);
+            keeperIndex = -1;
+            return;
+        }
         for (uint i = 0; i < groupIndices.length(); i++)
         {
             int index = groupIndices[i];
@@ -105,6 +151,22 @@ void DeleteDuplicateCopies()
             inspectorStatus.text = "The pieces changed. Scan again before deleting.";
             return;
         }
+    array<int> verifiedKeepers;
+    for (uint i = 0; i < suspects.length(); i++)
+    {
+        int keeper = keepers[i];
+        if (IsMaterialPieceClass(Editor::PieceClass(keeper)) || verifiedKeepers.find(keeper) >= 0) continue;
+        array<int> stack = {keeper};
+        for (uint j = i; j < suspects.length(); j++)
+            if (keepers[j] == keeper) stack.insertLast(suspects[j]);
+        if (!MatchingEditorPieceData(stack))
+        {
+            ResetInspector();
+            inspectorStatus.text = "A stack's settings changed or could not be checked. Scan again before deleting.";
+            return;
+        }
+        verifiedKeepers.insertLast(keeper);
+    }
     uint before = Editor::Pieces().length();
     uint requested = suspects.length();
     array<string> noClasses;
@@ -131,7 +193,7 @@ void UpdateInspector(bool editing)
             inspectorStatus.text = "Open a map in the editor to inspect it.";
         return;
     }
-    if ((scanActive || suspects.length() > 0) && scanMap != Editor::MapName())
+    if ((scanActive || suspects.length() > 0) && scanMapNumber != Host::MapNumber())
         ResetInspector();
     if (remove && Together::NetMode() != "standalone")
         inspectorStatus.text = "Open a local map to delete duplicates.";
@@ -160,7 +222,8 @@ void UpdateInspector(bool editing)
     if (scan)
     {
         @scanList = Editor::Pieces();
-        scanMap = Editor::MapName();
+        scanMapNumber = Host::MapNumber();
+        unverifiedGroups = 0;
         scanIndex = matchIndex = markIndex = 0;
         fingerprintsSorted = false;
         previousFingerprint = "";
@@ -213,6 +276,9 @@ void UpdateInspector(bool editing)
     inspectorStatus.text = "" + scanList.length() + (scanList.length() == 1 ? " piece. " : " pieces. ") +
                            suspects.length() + (suspects.length() == 1 ? " extra copy flagged, " : " extra copies flagged, ") +
                            outlined.length() + " highlighted.";
+    if (unverifiedGroups > 0)
+        inspectorStatus.text += " Skipped " + unverifiedGroups + (unverifiedGroups == 1 ? " stack" : " stacks") +
+                                " with different or unverified settings.";
     scanActive = false;
     @scanList = null;
     fingerprints.resize(0);

@@ -28,7 +28,7 @@ Choose ordinary ramps, tracks, pipes, rails, shapes, bowls, tubes, bevel pieces,
 
 ## Build Inspector
 
-Click **Count pieces** for the map total. **Find and highlight** flags extra pieces of ordinary geometry with matching classes, positions, rotations, and scales. Checkpoints, signs, and other gameplay objects are excluded. Pieces can match even when their finishes differ.
+Click **Count pieces** for the map total. **Find and highlight** checks stacked pieces across the editor. Ordinary geometry can match even when its finishes differ. Other pieces must also match their saved settings and finishes. Start pads and goal rings are protected, and the scan skips stacks it cannot verify.
 
 Review the highlights before choosing **Delete highlighted copies**. Confirming keeps one piece in each group. Press **Ctrl+Z** once to undo that deletion.
 
@@ -53,6 +53,10 @@ If you find any materials that are invisible when applying them, please tag me i
 For other bugs, tag me there with the tab you were using, the steps that reproduce the issue, and your Plugin Manager version. If the problem involves a finish, please include the editor piece you applied it to.
 
 ## Updates
+
+### 0.3.26
+
+- I extended duplicate detection to more editor categories and added a saved-settings check for pieces outside ordinary geometry.
 
 ### 0.3.24
 

@@ -30,7 +30,7 @@ void BuildBuilderKitInfo()
     builderKitInfo.SetScrolling(guide, true);
     AddBuilderKitInfoRow("ShotFlix Builder Kit Info", 19);
     AddBuilderKitInfoRow("Materials - Apply hidden finishes from Ballest's game files to one or more supported pieces in place. Use the kit's Undo buttons to reverse a replacement.");
-    AddBuilderKitInfoRow("Build Inspector - Count pieces and highlight stacked duplicates of ordinary geometry, even when they have different finishes. Delete the extra copies while keeping one piece in place.");
+    AddBuilderKitInfoRow("Build Inspector - Count every piece and highlight stacked duplicates. The scan checks saved settings for gameplay and other special pieces. Start pads and goal rings are protected. Delete extra copies while keeping one piece in place.");
     AddBuilderKitInfoRow("Track Notes - Create a folder for each track and save private notes locally. Pick a saved track to read, edit, or delete its notes.");
     AddBuilderKitInfoRow("Prefabs - Save groups of pieces by name, with each piece's finish intact. Place them on other maps, rename them, or delete them from your saved list.");
     AddBuilderKitInfoRow("Note", 17);
