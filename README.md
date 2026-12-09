@@ -16,11 +16,12 @@ Click **Minimize** to tuck the kit away while you build. The small **+** button 
 
 ## Materials
 
-1. Select one or more supported pieces in a local map. Hold **Shift** while clicking to add pieces to your selection.
-2. Open **Materials** and click **Choose material**. Click a finish to apply it to every selected piece in its original position. The catalog stays open and the replacement pieces stay selected. Selections of 17 to 128 pieces ask for confirmation.
-3. Click **Undo last replacement** to go back one change or **Restore original finish** to go back to each piece's starting finish. Changing the selection starts a new set of changes when you apply the next finish.
+1. Select up to 128 supported pieces in a local map. Hold **Shift** while clicking to add pieces or prefab groups to your selection.
+2. Open **Materials**, click **Choose material**, and pick a finish.
+3. For 17 or more pieces, click **Apply to selection** above the material categories. The prompt shows how many individual pieces will change. A group counts as the pieces it contains.
+4. The catalog stays open and the finished pieces stay selected. Click **Undo last replacement** to go back one change or **Restore original finish** to go back to each piece's starting finish. Applying a finish to a different selection starts a new set of changes.
 
-A finish change uses temporary prefabs internally. Batch changes leave the replacement pieces independently editable. The editor can record several undo steps for a replacement. Use the kit's two undo buttons for material changes.
+You can repaint several placed prefab groups in one batch, including copies whose hidden finishes reverted to a default material. Each group keeps its layout and position. Pieces that were already separate stay independently editable. A finish change uses temporary prefabs internally and can add several steps to the editor's undo history. Use the kit's two undo buttons for finish changes.
 
 The catalog includes wood, glass, metals, concrete, ball and effect finishes, and finishes from the stadium and track assets. These are built-in game materials that are usually hidden from the editor's standard paint palette. Finishes have their own textures, colors, and transparency. The regular editor swatches can replace the selected finish, so choose a variant in the kit if you want to keep its wood grain or glass look.
 
@@ -44,7 +45,9 @@ Select at least two pieces and click **Save selection** in **Prefabs** or **Save
 
 Open another local map, choose the prefab under **Saved prefabs**, and click **Place prefab**. The editor places the copies as a new group in front of the camera. You can rename a prefab or delete its saved file from the same tab.
 
-Select the complete prefab you placed with the kit during the current editing session. **Copy placed prefab** duplicates its current layout and finishes in front of the camera. Use it for mixed finishes because Ballest's ordinary paste can revert hidden materials. **Deconstruct prefab** separates the selected group into editable pieces at their current positions, rotations, and scales. It keeps each piece's finish and leaves the saved prefab available in the library. Deconstruction supports up to 128 pieces and stops if the kit cannot verify the pieces.
+Select one complete placed group and click **Copy placed prefab** to duplicate its layout and current finishes in front of the camera. This works with groups already on a reopened map. Ballest's native **Ctrl+C** and **Ctrl+V** can reset hidden materials to the default finish.
+
+For a prefab placed or copied with the kit during the current editing session, **Deconstruct prefab** separates the group into individually editable pieces at their current positions, rotations, and scales. Each piece keeps its finish, and the saved prefab stays in the library. Deconstruction supports up to 128 pieces and stops if the kit cannot verify the pieces.
 
 ## Bug reports
 
@@ -53,6 +56,12 @@ If you find any materials that are invisible when applying them, please tag me i
 For other bugs, tag me there with the tab you were using, the steps that reproduce the issue, and your Plugin Manager version. If the problem involves a finish, please include the editor piece you applied it to.
 
 ## Updates
+
+### 0.3.28
+
+- Repaint several placed prefab groups together while keeping each group separate and in place. **Undo last replacement** and **Restore original finish** work on the whole batch.
+- Use **Copy placed prefab** on a supported group after reopening its map to preserve its layout and hidden finishes.
+- Tested on Plugin Manager 0.39.0 with 100 pieces across 20 Driftwood groups, plus a batch of all 60 pieces from the map's 12 gray pasted copies.
 
 ### 0.3.26
 

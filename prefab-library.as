@@ -119,18 +119,24 @@ int SelectedPlacedMaterialPrefab(const array<int> &in selection)
 
 void CopyPlacedMaterialPrefab(const array<int> &in selection)
 {
+    array<MaterialPiece> sourcePoses, copyPoses;
+    if (!IsSingleMaterialGroup(selection) || !ReadReplacementPieces(selection, sourcePoses))
+    {
+        materialPrefabStatus.text = "Select one placed prefab made of supported pieces to copy it.";
+        return;
+    }
     string file = NewMaterialPrefabName(temporaryMaterialPrefix), reply;
     string original = ReadPlacedSnapshot(file, selection.length());
     if (original == "")
     {
+        FinishTemporaryPrefab(file, "");
         materialPrefabStatus.text = "Ballest could not read the selected prefab.";
         return;
     }
     array<int>@ copies = Prefabs::Spawn(file, reply);
     string copied = copies.length() == selection.length() ? ReadPlacedSnapshot(file, copies.length()) : "";
     bool verified = SameMaterialItemStates(original, copied);
-    array<MaterialPiece> sourcePoses, copyPoses;
-    if (verified && ReadReplacementPieces(selection, sourcePoses) && ReadReplacementPieces(copies, copyPoses))
+    if (verified && ReadReplacementPieces(copies, copyPoses))
     {
         double x = 0, y = 0, z = 0;
         for (uint i = 0; i < sourcePoses.length(); i++)
@@ -305,9 +311,9 @@ void UpdatePrefabPage(bool editing)
     confirmSelectionSave.visible = selectionPrefabName.visible;
     cancelSelectionSave.visible = selectionPrefabName.visible;
     array<int>@ selection = Editor::Selection();
-    int selectedPlaced = CanChangeMaterials(editing) && !confirming && !namingSelectionPrefab ?
-                         SelectedPlacedMaterialPrefab(selection) : -1;
-    copyPlacedMaterialPrefab.visible = selectedPlaced >= 0;
+    bool canUsePlaced = CanChangeMaterials(editing) && !confirming && !namingSelectionPrefab;
+    int selectedPlaced = canUsePlaced ? SelectedPlacedMaterialPrefab(selection) : -1;
+    copyPlacedMaterialPrefab.visible = canUsePlaced && selection.length() >= 2 && selection.length() <= 4096;
     deconstructMaterialPrefab.visible = selectedPlaced >= 0 && selection.length() <= maxFinishSelection;
     if (copyPlacedMaterialPrefab.visible && copyPlacedMaterialPrefab.Clicked())
     {

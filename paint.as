@@ -345,14 +345,20 @@ bool ApplyMaterialFinish(bool editing, const array<int> &in selection)
         materialStatus.text = "At least one selected piece does not support finish changes. Select only supported pieces.";
         return false;
     }
-    if (selection.length() > 1)
+    bool isGroup = IsSingleMaterialGroup(selection);
+    if (selection.length() > 1 && !isGroup)
         return BeginLooseReplacement(selection, SelectedFinishPath(), SelectedFinishName());
 
     string name = NewMaterialPrefabName(temporaryMaterialPrefix);
-    string original = ExportSingleMaterialPiece(name, selection[0], originals[0]);
-    if (original == "") return false;
+    string original = isGroup ? ReadPlacedSnapshot(name, selection.length()) :
+                                ExportSingleMaterialPiece(name, selection[0], originals[0]);
+    if (original == "")
+    {
+        if (isGroup) FinishTemporaryPrefab(name, "Could not read the selected group for replacement.");
+        return false;
+    }
     string asset = SelectedFinishPath();
-    if (VerifyPlacedFinish(original, asset, 2))
+    if (VerifyPlacedFinish(original, asset, isGroup ? selection.length() : 2))
     {
         FinishTemporaryPrefab(name, "The selection already uses " + SelectedFinishName() + ".");
         return true;

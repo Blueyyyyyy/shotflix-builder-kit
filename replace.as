@@ -14,6 +14,7 @@ int undoMaterialMap, undoMaterialHistory;
 bool undoMaterialAvailable;
 double nextUndoAvailabilityCheck;
 array<string> looseUndoOriginal, looseUndoBefore, looseUndoAfter;
+array<uint> looseGroupSizes, looseUndoGroupSizes;
 bool looseReplacementActive, looseContinuesHistory;
 int looseUndoMode;
 array<int> looseOriginals, looseCopies, looseExpectedSelection;
@@ -57,6 +58,16 @@ bool ReadReplacementPieces(const array<int> &in ids, array<MaterialPiece> &out p
     for (uint i = 0; i < ids.length(); i++)
         if (!ReadMaterialPiece(ids[i], pieces[i])) return false;
     return true;
+}
+
+bool IsSingleMaterialGroup(const array<int> &in ids)
+{
+    if (ids.length() < 2) return false;
+    array<int> first = {ids[0]};
+    Editor::Select(first);
+    bool isGroup = SamePieceSelection(ids, Editor::Selection());
+    if (!isGroup) Editor::Select(ids);
+    return isGroup;
 }
 
 int MaterialItemEnd(const string &in data, int start)
@@ -357,11 +368,14 @@ void ReplaceMaterialPieces(const array<int> &in originals, const array<MaterialP
         FinishTemporaryPrefab(prefab, "The replacement was incomplete. Use the editor's undo history to revert.");
         return;
     }
+    if (!single && SelectedPlacedMaterialPrefab(originals) >= 0)
+        RememberPlacedMaterialPrefab(finished);
     if (!continueHistory) undoMaterialOriginal = before;
     undoMaterialBefore = before;
     looseUndoOriginal.resize(0);
     looseUndoBefore.resize(0);
     looseUndoAfter.resize(0);
+    looseUndoGroupSizes.resize(0);
     TrackMaterialReplacement(finished, after);
     string count = single ? "1 piece" : "" + originals.length() + " pieces";
     FinishTemporaryPrefab(prefab, count + " replaced in place with " + SelectedFinishName() + ".");
@@ -580,6 +594,8 @@ void UndoMaterialReplacement(bool restoreOriginal)
 
     array<int> finished;
     bool restoredAll = CommitMaterialPieces(undoMaterialPieces, spawned, finished);
+    if (restoredAll && !single && SelectedPlacedMaterialPrefab(undoMaterialPieces) >= 0)
+        RememberPlacedMaterialPrefab(finished);
     if (!restoredAll || restoreOriginal || SameMaterialItemStates(undoMaterialOriginal, restored))
         ClearMaterialReplacementHistory();
     else
@@ -609,6 +625,7 @@ void ResetLooseReplacement()
     loosePoses.resize(0);
     looseBefore.resize(0);
     looseAfter.resize(0);
+    looseGroupSizes.resize(0);
     loosePrefabSnapshot = "";
 }
 
@@ -653,30 +670,31 @@ bool BeginLooseReplacement(const array<int> &in selection, const string &in fini
         FinishTemporaryPrefab(file, "");
     }
     looseReplacementActive = true;
-    looseExpectedSelection = selection;
-    LooseReplacementStatus("Preparing " + selection.length() + " separate pieces...");
+    looseExpectedSelection = Editor::Selection();
+    LooseReplacementStatus("Preparing " + selection.length() + " pieces...");
     return true;
 }
 
-string IsolatePlacedPrefabPiece(uint index)
+string IsolatePlacedPrefabPiece(uint index, const string &in snapshot)
 {
     MaterialPiece pose = loosePoses[index];
     string material = Editor::GetMaterial(looseOriginals[index]);
     string chosen, chosenState;
-    int list = loosePrefabSnapshot.findFirst("[", loosePrefabSnapshot.findFirst("\"items\""));
+    int list = snapshot.findFirst("[", snapshot.findFirst("\"items\""));
     int cursor = list + 1;
-    for (uint i = 0; i < looseOriginals.length(); i++)
+    int count = Json::Count(snapshot, "items");
+    for (int i = 0; i < count; i++)
     {
-        int start = loosePrefabSnapshot.findFirst("{", cursor);
-        int end = start < 0 ? -1 : MaterialItemEnd(loosePrefabSnapshot, start);
+        int start = snapshot.findFirst("{", cursor);
+        int end = start < 0 ? -1 : MaterialItemEnd(snapshot, start);
         if (end < 0) return "";
         cursor = end + 1;
         string field = "items." + i;
-        string kind = Json::String(loosePrefabSnapshot, field + ".class");
-        string finish = Json::String(loosePrefabSnapshot, field + ".meshes.0.materials.0");
+        string kind = Json::String(snapshot, field + ".class");
+        string finish = Json::String(snapshot, field + ".meshes.0.materials.0");
         if (kind.substr(kind.findLast(".") + 1) != pose.kind ||
             finish.substr(finish.findLast(".") + 1) != material) continue;
-        string item = loosePrefabSnapshot.substr(start, cursor - start);
+        string item = snapshot.substr(start, cursor - start);
         int transform = item.findFirst("{", item.findFirst("\"transform\""));
         int transformEnd = transform < 0 ? -1 : MaterialItemEnd(item, transform);
         if (transformEnd < 0) return "";
@@ -694,22 +712,69 @@ string IsolatePlacedPrefabPiece(uint index)
            chosen + "," + chosen + "]}";
 }
 
-int PrepareLooseCopy(uint index)
+uint NextLooseGroup(uint first)
 {
-    int original = looseOriginals[index];
+    if (loosePrefabSnapshot != "") return 1;
+    array<int> one = {looseOriginals[first]};
+    Editor::Select(one);
+    array<int>@ selected = Editor::Selection();
+    if (selected.find(one[0]) < 0) return 0;
+    for (uint i = 0; i < selected.length(); i++)
+        if (looseOriginals.find(first, selected[i]) < 0) return 0;
+    // Native selection expands to the entire group. Keep its members together
+    // in the operation and leave the other selected groups independent.
+    uint end = first + 1;
+    for (uint i = end; i < looseOriginals.length() && end < first + selected.length(); i++)
+    {
+        if (selected.find(looseOriginals[i]) < 0) continue;
+        int id = looseOriginals[i];
+        MaterialPiece pose = loosePoses[i];
+        looseOriginals.removeAt(i);
+        loosePoses.removeAt(i);
+        looseOriginals.insertAt(end, id);
+        loosePoses.insertAt(end, pose);
+        end++;
+    }
+    return selected.length();
+}
+
+bool PrepareLooseGroup(uint first, uint count)
+{
+    array<int> originals;
+    array<MaterialPiece> targetPoses;
+    for (uint i = first; i < first + count; i++)
+    {
+        MaterialPiece current;
+        if (!ReadMaterialPiece(looseOriginals[i], current) ||
+            !SameMaterialPose(loosePoses[i], current, 0, 0, 0)) return false;
+        originals.insertLast(looseOriginals[i]);
+        targetPoses.insertLast(loosePoses[i]);
+    }
+    bool single = count == 1;
+    if (single) targetPoses.insertLast(targetPoses[0]);
+    uint batch = looseBefore.length();
+    if (looseUndoMode != 0 && (batch >= looseUndoGroupSizes.length() ||
+        count != looseUndoGroupSizes[batch])) return false;
+    string groupName = single ? "" : Editor::SelectionGroupName();
     string name = NewMaterialPrefabName(temporaryMaterialPrefix);
-    string before = loosePrefabSnapshot == "" ? ExportSingleMaterialPiece(name, original, loosePoses[index]) :
-                                                 IsolatePlacedPrefabPiece(index);
-    if (before == "") return -1;
+    string before;
+    if (loosePrefabSnapshot != "") before = IsolatePlacedPrefabPiece(first, loosePrefabSnapshot);
+    else if (single) before = ExportSingleMaterialPiece(name, originals[0], targetPoses[0]);
+    else before = ReadPlacedSnapshot(name, count);
+    if (before == "")
+    {
+        if (!single) FinishTemporaryPrefab(name, "Could not read the selected group.");
+        return false;
+    }
     string target = before;
     if (looseUndoMode != 0)
     {
-        if (!SameMaterialItemStates(looseUndoAfter[index], before))
+        if (!SameMaterialItemStates(looseUndoAfter[batch], before))
         {
             FinishTemporaryPrefab(name, "The finished piece was edited.");
-            return -1;
+            return false;
         }
-        target = looseUndoMode == 2 ? looseUndoOriginal[index] : looseUndoBefore[index];
+        target = looseUndoMode == 2 ? looseUndoOriginal[batch] : looseUndoBefore[batch];
     }
     else if (looseFinish != "")
     {
@@ -719,34 +784,39 @@ int PrepareLooseCopy(uint index)
     string failure = Prefabs::Write(name, target);
     if (failure != "")
     {
-        FinishTemporaryPrefab(name, "Could not prepare a separate copy.");
-        return -1;
+        FinishTemporaryPrefab(name, "Could not prepare the finished copy.");
+        return false;
     }
     string reply;
     array<int>@ spawned = Prefabs::Spawn(name, reply);
-    array<int> originals = {original};
-    array<MaterialPiece> targetPoses = {loosePoses[index], loosePoses[index]};
     string after;
-    if (AlignMaterialPieces(originals, targetPoses, spawned)) after = ReadPlacedSnapshot(name, 2);
-    bool verified = looseUndoMode == 0 && looseFinish != "" ? VerifyPlacedFinish(after, looseFinish, 2) :
+    if (AlignMaterialPieces(originals, targetPoses, spawned) &&
+        (groupName == "" || Editor::NameSelectionGroup(groupName)))
+        after = ReadPlacedSnapshot(name, targetPoses.length());
+    bool verified = looseUndoMode == 0 && looseFinish != "" ? VerifyPlacedFinish(after, looseFinish, targetPoses.length()) :
                                                             SameMaterialItemStates(target, after);
     if (!verified)
     {
-        CancelMaterialReplacement(originals, spawned, name, "Could not verify the separate copy.");
-        return -1;
+        CancelMaterialReplacement(originals, spawned, name, "Could not verify the finished copy.");
+        return false;
     }
-    array<int> discard = {spawned[1]};
-    DeleteMaterialPieces(discard);
-    array<int>@ remaining = Editor::Pieces();
-    if (remaining.find(spawned[0]) < 0 || remaining.find(spawned[1]) >= 0)
+    if (single)
     {
-        CancelMaterialReplacement(originals, spawned, name, "Could not remove the temporary reference.");
-        return -1;
+        array<int> discard = {spawned[1]};
+        DeleteMaterialPieces(discard);
+        array<int>@ remaining = Editor::Pieces();
+        if (remaining.find(spawned[0]) < 0 || remaining.find(spawned[1]) >= 0)
+        {
+            CancelMaterialReplacement(originals, spawned, name, "Could not remove the temporary reference.");
+            return false;
+        }
     }
     FinishTemporaryPrefab(name, "");
     looseBefore.insertLast(before);
     looseAfter.insertLast(after);
-    return spawned[0];
+    looseGroupSizes.insertLast(count);
+    for (uint i = 0; i < count; i++) looseCopies.insertLast(spawned[i]);
+    return true;
 }
 
 void UpdateLooseReplacement()
@@ -763,10 +833,8 @@ void UpdateLooseReplacement()
     uint index = looseCopies.length();
     if (index < looseOriginals.length())
     {
-        MaterialPiece pose;
-        int copy = ReadMaterialPiece(looseOriginals[index], pose) &&
-                   SameMaterialPose(loosePoses[index], pose, 0, 0, 0) ? PrepareLooseCopy(index) : -1;
-        if (copy < 0)
+        uint count = NextLooseGroup(index);
+        if (count == 0 || !PrepareLooseGroup(index, count))
         {
             if (!looseCopies.isEmpty()) DeleteMaterialPieces(looseCopies);
             Editor::Select(looseOriginals);
@@ -774,7 +842,6 @@ void UpdateLooseReplacement()
             LooseReplacementStatus("Could not verify every piece. The originals remain in place.");
             return;
         }
-        looseCopies.insertLast(copy);
         looseExpectedSelection = Editor::Selection();
         return;
     }
@@ -794,18 +861,33 @@ void UpdateLooseReplacement()
         restoredOriginals = SameMaterialItemStates(looseUndoOriginal[i], looseAfter[i]);
     array<int> finished;
     bool committed = CommitMaterialPieces(looseOriginals, looseCopies, finished);
+    bool hasGroups = false;
+    uint first = 0;
+    for (uint batch = 0; committed && batch < looseGroupSizes.length(); batch++)
+    {
+        uint count = looseGroupSizes[batch];
+        if (count > 1)
+        {
+            hasGroups = true;
+            array<int> group;
+            for (uint i = first; i < first + count; i++) group.insertLast(finished[i]);
+            RememberPlacedMaterialPrefab(group);
+        }
+        first += count;
+    }
     string message;
     if (!committed || restoredOriginals || looseUndoMode == 2 || (looseFinish == "" && looseUndoMode == 0))
         ClearMaterialReplacementHistory();
     else
     {
-        bool continueHistory = looseContinuesHistory;
+        bool continueHistory = looseContinuesHistory && looseUndoGroupSizes == looseGroupSizes;
         for (uint i = 0; i < looseBefore.length() && continueHistory; i++)
             continueHistory = SameMaterialItemStates(looseUndoAfter[i], looseBefore[i]);
         if (!continueHistory)
             looseUndoOriginal = looseBefore;
         looseUndoBefore = looseUndoMode == 1 ? looseUndoOriginal : looseBefore;
         looseUndoAfter = looseAfter;
+        looseUndoGroupSizes = looseGroupSizes;
         undoMaterialOriginal = looseUndoOriginal[0];
         undoMaterialBefore = looseUndoBefore[0];
         TrackMaterialReplacement(finished, looseUndoAfter[0]);
@@ -814,7 +896,7 @@ void UpdateLooseReplacement()
     else if (looseUndoMode == 2) message = "Restored the original finishes.";
     else if (looseUndoMode == 1) message = "Undid the last material replacement.";
     else if (looseFinish == "") message = "Deconstructed " + finished.length() + " pieces in place.";
-    else message = "Applied " + looseFinishName + " to " + finished.length() + " separate pieces.";
+    else message = "Applied " + looseFinishName + " to " + finished.length() + (hasGroups ? " pieces." : " separate pieces.");
     ResetLooseReplacement();
     LooseReplacementStatus(message);
 }
