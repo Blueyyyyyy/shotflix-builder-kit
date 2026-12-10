@@ -38,13 +38,20 @@ void Main()
     @inspectorTab = kit.AddButton("Build Inspector");
     @notesTab = kit.AddButton("Track Notes");
     @prefabTab = kit.AddButton("Prefabs");
+    @boxSelectButton = kit.AddIconButton(Plugins::Folder() + "box-select.png");
+    boxSelectButton.SetSize(36, 30);
+    boxSelectButton.SetTooltip("Box Select");
     kit.NewRow();
     BuildMaterialCatalogHeader();
+    BuildBoxSelectHeader();
 
     paintPage = kit.StartView();
     BuildPaintPage();
     inspectorPage = kit.StartView();
+    kit.SetScrolling(inspectorPage, true);
+    kit.SetCardStyle(kit.StartCard(false), 0, 0, 0, 0, 0, 0);
     BuildInspectorPage();
+    kit.EndCard();
     notesPage = kit.StartView();
     kit.SetScrolling(notesPage, true);
     // Give gaps between the widgets a hit target inside the scroll box.
@@ -60,6 +67,11 @@ void Main()
     kit.SetScrolling(prefabPage, true);
     kit.SetCardStyle(kit.StartCard(false), 0, 0, 0, 0, 0, 0);
     BuildPrefabPage();
+    kit.EndCard();
+    boxSelectPage = kit.StartView();
+    kit.SetScrolling(boxSelectPage, true);
+    kit.SetCardStyle(kit.StartCard(false), 0, 0, 0, 0, 0, 0);
+    BuildBoxSelectPage();
     kit.EndCard();
     ShowKitPage(paintPage);
     kit.visible = false;
@@ -77,8 +89,12 @@ void Main()
 
 void ShowKitPage(int page)
 {
+    if (currentPage == boxSelectPage && page != boxSelectPage) ReleaseBoxSelectView();
     currentPage = page;
     SetMaterialCatalogHeaderVisible(page == catalogPage);
+    boxSelectStart.visible = page == boxSelectPage;
+    boxSelectClearFilters.visible = page == boxSelectPage;
+    boxSelectStatus.visible = page == boxSelectPage && boxSelectStatus.text != "";
     kit.ShowView(page);
 }
 
@@ -96,6 +112,7 @@ void Update(float dt)
     if (map != lastKitMap)
     {
         lastKitMap = map;
+        ResetBoxSelect();
         ResetMaterialPage();
         ResetPrefabPage();
         placedMaterialPrefabs.resize(0);
@@ -106,6 +123,11 @@ void Update(float dt)
     if (looseReplacementActive)
     {
         if (CanChangeMaterials(editing)) UpdateLooseReplacement();
+        return;
+    }
+    if (boxSelectActive)
+    {
+        UpdateBoxSelectDrag(editing);
         return;
     }
     if (editing && undoMaterialOriginal != "") UpdateReplacementAvailability();
@@ -133,6 +155,7 @@ void Update(float dt)
         kitOpen = false;
         kitMinimized = false;
     }
+    if (!editing || !kitOpen || kitMinimized) ReleaseBoxSelectView();
 
     if (!kitOpen || !editing)
         ResetInspector();
@@ -161,6 +184,12 @@ void Update(float dt)
     if (paintTab.Clicked()) ShowKitPage(paintPage);
     if (inspectorTab.Clicked()) ShowKitPage(inspectorPage);
     if (notesTab.Clicked()) ShowKitPage(notesPage);
+    boxSelectButton.visible = CanChangeMaterials(editing);
+    if (boxSelectButton.visible && boxSelectButton.Clicked())
+    {
+        if (boxSelectSampleClass == "") ReadBoxSample();
+        ShowKitPage(boxSelectPage);
+    }
     prefabTab.visible = editing;
     if (prefabTab.Clicked() && editing)
     {
@@ -182,4 +211,9 @@ void Update(float dt)
         UpdateInspector(editing);
     if (currentPage == notesPage)
         UpdateNotes(editing);
+    if (currentPage == boxSelectPage && CanChangeMaterials(editing))
+    {
+        UpdateBoxSelectPage(dt);
+        boxSelectStatus.visible = boxSelectStatus.text != "";
+    }
 }

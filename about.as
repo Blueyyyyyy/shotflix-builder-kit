@@ -1,5 +1,5 @@
 [Setting name="ShotFlix Builder Kit Info"
-description="Shows a quick guide to the Builder Kit tabs."]
+description="Shows the Builder Kit guide."]
 bool showBuilderKitInfo = false;
 
 UI::Window@ builderKitInfo;
@@ -29,10 +29,12 @@ void BuildBuilderKitInfo()
     int guide = builderKitInfo.StartView();
     builderKitInfo.SetScrolling(guide, true);
     AddBuilderKitInfoRow("ShotFlix Builder Kit Info", 19);
+    AddBuilderKitInfoRow("Box Select", 17);
+    AddBuilderKitInfoRow("Open the dashed-square icon, choose Draw selection box, then drag over the pieces you want. Choose Free camera or a preset that centers on the track or your selection. In a preset, hold right-click to look around, drag with left-click to select, and use W, A, S, and D to travel between track pieces. Drag from left to right to catch piece centers. Drag the other way to catch pieces whose bounds touch the box. The count updates while you drag. Choose Visible only to skip pieces hidden behind camera-blocking surfaces. Use a sample to filter by type, finish, height, or distance from the camera. Clear filters goes back to selecting any piece. Use Add or Remove to adjust the selection across views. A prefab group stays together, and Box Select supports up to 160 selected pieces.");
     AddBuilderKitInfoRow("Materials - Apply hidden finishes from Ballest's game files to one or more supported pieces in place. Use the kit's Undo buttons to reverse a replacement.");
-    AddBuilderKitInfoRow("Build Inspector - Count every piece and highlight stacked duplicates. The scan checks saved settings for gameplay and other special pieces. Start pads and goal rings are protected. Delete extra copies while keeping one piece in place.");
+    AddBuilderKitInfoRow("Build Inspector - Count every piece and highlight stacked duplicates. The scan checks saved settings for gameplay and other special pieces. Start pads, checkpoints, and goal rings are protected. Delete extra geometry copies together. Review gameplay and special stacks individually before deleting them.");
     AddBuilderKitInfoRow("Track Notes - Create a folder for each track and save private notes locally. Pick a saved track to read, edit, or delete its notes.");
-    AddBuilderKitInfoRow("Prefabs - Save groups of pieces by name, with each piece's finish intact. Place them on other maps, rename them, or delete them from your saved list.");
+    AddBuilderKitInfoRow("Prefabs - Save groups of pieces by name, with each piece's finish intact. Place them on other maps, rename them, or delete them from your saved list. Copy one complete group with its existing finishes, or deconstruct a prefab you placed this session to edit the pieces separately.");
     AddBuilderKitInfoRow("Note", 17);
     AddBuilderKitInfoRow("If you find any materials that are invisible when applying them, please tag me in the Ballest of Them All Discord channel @Shotflix and tell me the name of the specific material.");
     builderKitInfo.ShowView(guide);
@@ -52,7 +54,8 @@ void LayoutBuilderKitInfo(bool opening)
     float mouseX, mouseY;
     if (opening && Input::MousePosition(mouseX, mouseY) &&
         mouseX >= width * .53f && mouseX <= width * .67f &&
-        mouseY >= height * .31f && mouseY <= height * .45f)
+        mouseY >= height * .31f && mouseY <= height * .45f &&
+        mouseY + height * .06f > top)
         top = mouseY + height * .06f;
 
     float panelWidth = width * .436f;

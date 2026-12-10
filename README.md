@@ -1,18 +1,31 @@
 # ShotFlix Builder Kit
 
-I made ShotFlix Builder Kit for building maps in **Ballest of Them All**. It lets you use hidden finishes from the game files, find pieces stacked on top of each other, keep private notes for each track, and save builds to reuse on other maps.
+I made ShotFlix Builder Kit for building maps in **Ballest of Them All**. It lets you use hidden finishes from the game files, select groups of pieces by dragging a box, find pieces stacked on top of each other, keep private notes for each track, and save builds to reuse on other maps.
 
 ## Requirements and installation
 
-The kit requires **Ballest Plugin Manager 0.38.0 or later**. It runs on its own with Plugin Manager.
+The kit requires **Ballest Plugin Manager host 0.39.0 or later**. It runs on its own with Plugin Manager.
 
-For a manual install from this repository, download the source and put its contents in a folder named `shotflix-builder-kit` inside your Ballest installation's `Ballest/Binaries/Win64/plugins` directory. Keep `info.toml`, `icon.png`, and the `.as` files directly inside that folder. Restart Ballest, open **Plugins**, and make sure **ShotFlix Builder Kit** is enabled. Open a local map in **Create** and click **builder kit** in the footer.
+For a manual install from this repository, download the source and put its contents in a folder named `shotflix-builder-kit` inside your Ballest installation's `Ballest/Binaries/Win64/plugins` directory. Keep `info.toml`, both `.png` files, and the `.as` files directly inside that folder. Restart Ballest, open **Plugins**, and make sure **ShotFlix Builder Kit** is enabled. Open a local map in **Create** and click **builder kit** in the footer.
 
 If you test in a developer sandbox, start Steam normally first and launch the sandbox with its own `-UserDir`. Material replacement uses temporary prefabs, so a sandbox with a shared game save folder can block the operation.
 
-You can also turn on **ShotFlix Builder Kit Info** in the plugin's Settings for a quick guide to the four tabs.
+You can also turn on **ShotFlix Builder Kit Info** in the plugin's Settings for a quick guide to Box Select and the four tabs.
 
 Click **Minimize** to tuck the kit away while you build. The small **+** button restores the panel where you left off.
+
+## Box Select
+
+Open the dashed-square icon. In **Free camera**, click **Draw selection box**, then hold left-click and drag. In a preset view, drag directly on the map. Presets center on the track or the selected pieces. Use **Focus on selection** to recenter, hold right-click to look around, and use **W**, **A**, **S**, and **D** to move along the track. The presets include **Top down**, **Bottom up**, and four side views.
+
+- **Drag left to right** to select pieces whose centers fall inside the box.
+- **Drag right to left** to select pieces whose measured bounds touch the box. Pieces without measurements use their centers.
+- The live count shows matching pieces while you drag. After release, the panel shows the total selected, including any whole groups.
+- **Through pieces** includes hidden pieces. **Visible only** samples camera collision inside the box. Glass, effects, and overlapping bounds can produce different results from the rendered view. Pieces without measured bounds are skipped in this mode.
+
+Use **Replace selection** to start a fresh selection when the box finds a match. Use **Add to selection** to keep the current highlights and gather pieces across multiple drags or camera views. Use **Remove from selection** to unhighlight the pieces you box over. The remaining pieces stay selected.
+
+By default, Box Select includes all piece types, heights, and view depths. Use **Use selected piece as sample** to filter by type, finish, height, or distance from the camera. **Clear filters** restores the unfiltered settings. Prefab groups stay together. Box Select skips a group if an active filter would pull excluded pieces into the result. You can select up to 160 pieces. Press **Escape** or right-click to cancel a drag.
 
 ## Materials
 
@@ -29,9 +42,9 @@ Choose ordinary ramps, tracks, pipes, rails, shapes, bowls, tubes, bevel pieces,
 
 ## Build Inspector
 
-Click **Count pieces** for the map total. **Find and highlight** checks stacked pieces across the editor. Ordinary geometry can match even when its finishes differ. Other pieces must also match their saved settings and finishes. Start pads and goal rings are protected, and the scan skips stacks it cannot verify.
+Click **Count pieces** for the map total. **Find and highlight** checks stacked pieces across the editor. Ordinary geometry can match even when its finishes differ. Other pieces must also match their saved settings and finishes. Start pads, checkpoints, and goal rings are protected, and the scan skips stacks it cannot verify.
 
-Review the highlights before choosing **Delete highlighted copies**. Confirming keeps one piece in each group. Press **Ctrl+Z** once to undo that deletion.
+Review the highlights before choosing **Delete highlighted copies**. Batch deletion removes extra geometry copies and keeps one piece per stack. Other confirmed stacks can be reviewed and removed individually. Press **Ctrl+Z** once to undo that deletion.
 
 ## Track Notes
 
@@ -56,6 +69,14 @@ If you find any materials that are invisible when applying them, please tag me i
 For other bugs, tag me there with the tab you were using, the steps that reproduce the issue, and your Plugin Manager version. If the problem involves a finish, please include the editor piece you applied it to.
 
 ## Updates
+
+### 0.3.35
+
+- Added Box Select with seven camera views, bounded preset movement, sample filters, and Replace, Add, and Remove modes.
+- Drag direction switches between selecting piece centers and touching bounds. The drag shows a live match count and offers a Visible only filter.
+- Improved duplicate checks. Start pads, checkpoints, and goal rings are protected. Ordinary geometry can be cleaned up in batches, and other verified stacks can be reviewed individually.
+- Copy a complete prefab group already on the map, including groups placed in a previous editing session.
+- Tested on host 0.39.0 with layered pieces, six preset views, mixed-finish groups, and a 4,225-piece stress map.
 
 ### 0.3.28
 
