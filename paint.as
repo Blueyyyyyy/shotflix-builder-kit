@@ -175,6 +175,11 @@ void SelectMaterialFinish(int index, bool editing)
     materialChoice.text = SelectedFinishName();
     pendingFinishSelection.resize(0);
     array<int>@ selection = Editor::Selection();
+    if (!materialFinishes[index].appliesToPieces)
+    {
+        materialStatus.text = "This UI material cannot be applied to editor pieces.";
+        return;
+    }
     if (CanChangeMaterials(editing) && selection.length() > confirmFinishAbove && selection.length() <= maxFinishSelection)
     {
         pendingFinishSelection = selection;
@@ -275,6 +280,67 @@ string ClearPrefabPaint(const string &in source)
     return Json::Count(output, "items") == items ? output : "";
 }
 
+int EndPrefabString(const string &in source, int start)
+{
+    if (start < 0 || source[start] != 34) return -1;
+    for (uint i = start + 1; i < source.length(); i++)
+    {
+        if (source[i] == 92) i++;
+        else if (source[i] == 34) return int(i) + 1;
+    }
+    return -1;
+}
+
+string PaintPrefabCurves(const string &in source, const string &in finish, int &out slots)
+{
+    int copied = 0;
+    string updated;
+    int items = Json::Count(source, "items");
+    for (int i = 0; i < items; i++)
+    {
+        string curve = Json::String(source, "items." + i + ".properties.SplineData");
+        if (curve == "") continue;
+        int key = source.findFirst("\"SplineData\"", copied);
+        int colon = key < 0 ? -1 : source.findFirst(":", key);
+        int value = colon < 0 ? -1 : source.findFirst("\"", colon);
+        int end = EndPrefabString(source, value);
+        int bent = curve.findFirst("\"bent\"");
+        int opening = bent < 0 ? -1 : curve.findFirst("{", bent);
+        int closing = opening < 0 ? -1 : MaterialItemEnd(curve, opening);
+        if (end < 0 || closing < 0 || Json::String(curve, "bent.mesh") == "") return "";
+        int count = Json::Count(curve, "bent.look.m");
+        if (count < 1) count = 1;
+        string values = "[";
+        for (int j = 0; j < count; j++) values += (j == 0 ? "" : ",") + Json::Quote(finish);
+        values += "]";
+        int look = curve.findFirst("\"look\"", opening);
+        if (look < 0 || look > closing)
+            curve = curve.substr(0, closing) + ",\"look\":{\"m\":" + values + "}" + curve.substr(closing);
+        else
+        {
+            int beginLook = curve.findFirst("{", look);
+            int endLook = beginLook < 0 ? -1 : MaterialItemEnd(curve, beginLook);
+            if (endLook < 0 || endLook > closing) return "";
+            int materials = curve.findFirst("\"m\"", beginLook);
+            if (materials < 0 || materials > endLook)
+                curve = curve.substr(0, beginLook + 1) + "\"m\":" + values +
+                        (Json::Count(curve, "bent.look") == 0 ? "" : ",") + curve.substr(beginLook + 1);
+            else
+            {
+                int first = curve.findFirst("[", materials);
+                int last = first < 0 ? -1 : curve.findFirst("]", first);
+                if (last < 0 || last > endLook) return "";
+                curve = curve.substr(0, first) + values + curve.substr(last + 1);
+            }
+        }
+        if (Json::String(curve, "bent.look.m.0") != finish) return "";
+        updated += source.substr(copied, value - copied) + Json::Quote(curve);
+        copied = end;
+        slots += count;
+    }
+    return updated + source.substr(copied);
+}
+
 string ReplacePrefabMaterials(const string &in source, const string &in replacement, int &out slots)
 {
     slots = 0;
@@ -319,7 +385,10 @@ string ReplacePrefabMaterials(const string &in source, const string &in replacem
     if (expected == 0 || source.findFirst("\"materials\"", copied) >= 0) return "";
     output += source.substr(copied);
     if (Json::Count(output, "items") != items) return "";
-    return ClearPrefabPaint(output);
+    int curvedSlots;
+    string painted = PaintPrefabCurves(output, replacement, curvedSlots);
+    slots += curvedSlots;
+    return painted == "" ? "" : ClearPrefabPaint(painted);
 }
 
 bool ApplyMaterialFinish(bool editing, const array<int> &in selection)
@@ -339,50 +408,13 @@ bool ApplyMaterialFinish(bool editing, const array<int> &in selection)
         materialStatus.text = "Select up to " + maxFinishSelection + " pieces per finish change.";
         return false;
     }
-    array<MaterialPiece> originals;
-    if (!ReadReplacementPieces(selection, originals))
+    if (!materialFinishes[selectedFinish].appliesToPieces)
     {
-        materialStatus.text = "At least one selected piece does not support finish changes. Select only supported pieces.";
+        materialStatus.text = "This UI material cannot be applied to editor pieces.";
         return false;
     }
-    bool isGroup = IsSingleMaterialGroup(selection);
-    if (selection.length() > 1 && !isGroup)
-        return BeginLooseReplacement(selection, SelectedFinishPath(), SelectedFinishName());
-
-    string name = NewMaterialPrefabName(temporaryMaterialPrefix);
-    string original = isGroup ? ReadPlacedSnapshot(name, selection.length()) :
-                                ExportSingleMaterialPiece(name, selection[0], originals[0]);
-    if (original == "")
-    {
-        if (isGroup) FinishTemporaryPrefab(name, "Could not read the selected group for replacement.");
-        return false;
-    }
-    string asset = SelectedFinishPath();
-    if (VerifyPlacedFinish(original, asset, isGroup ? selection.length() : 2))
-    {
-        FinishTemporaryPrefab(name, "The selection already uses " + SelectedFinishName() + ".");
-        return true;
-    }
-    int slots;
-    string edited = ReplacePrefabMaterials(original, asset, slots);
-    if (edited == "" || slots == 0)
-    {
-        FinishTemporaryPrefab(name, "No material slots could be changed.");
-        return false;
-    }
-    string failure = Prefabs::Write(name, edited);
-    if (failure != "")
-    {
-        FinishTemporaryPrefab(name, "The finished copy could not be prepared.");
-        Log::Info(failure);
-        return false;
-    }
-    string reply;
-    array<int>@ copies = Prefabs::Spawn(name, reply);
-    ReplaceMaterialPieces(selection, originals, copies, name, original);
-    return true;
+    return BeginLooseReplacement(selection, SelectedFinishPath(), SelectedFinishName());
 }
-
 bool SaveMaterialPrefab(bool editing, bool place, const string &in label)
 {
     if (!editing) return false;
@@ -465,3 +497,5 @@ void UpdatePaintPage(bool editing)
     if (undoReplacement.Clicked() && undoReplacement.visible) UndoMaterialReplacement(false);
     if (restoreOriginal.Clicked() && restoreOriginal.visible) UndoMaterialReplacement(true);
 }
+
+

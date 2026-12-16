@@ -6,6 +6,7 @@ array<int>@ scanList;
 bool scanActive;
 int scanMapNumber = -1;
 uint scanIndex, checkIndex, markStack, markPiece, flaggedCopies, unverifiedGroups, geometryCopies;
+uint inspectorListedStacks;
 int pendingRemoval = -2; // -2: none, -1: all geometry, otherwise one reviewed stack
 const double inspectorPositionTolerance = .1;
 const uint inspectorCellCount = 16384;
@@ -116,7 +117,7 @@ bool MatchingEditorPieceData(InspectorStack@ stack)
     array<int> ids;
     for (uint i = 0; i < stack.pieces.length(); i++) ids.insertLast(stack.pieces[i].id);
     array<int>@ prior = Editor::Selection();
-    Editor::Select(ids);
+    if (!SamePieceSelection(prior, ids)) Editor::Select(ids);
     array<int>@ selected = Editor::Selection();
     bool matches = SamePieceSelection(ids, selected);
     if (matches)
@@ -131,7 +132,7 @@ bool MatchingEditorPieceData(InspectorStack@ stack)
             if (!Prefabs::Delete(file, reply)) Log::Info(reply);
         }
     }
-    Editor::Select(prior);
+    if (!SamePieceSelection(prior, Editor::Selection())) Editor::Select(prior);
     return matches;
 }
 
@@ -207,6 +208,12 @@ void BuildInspectorPage()
 void RefreshInspectorResults()
 {
     geometryCopies = 0;
+    if (inspectorResults.isEmpty() && inspectorListedStacks == 0)
+    {
+        UpdateInspectorControls();
+        return;
+    }
+    inspectorListedStacks = inspectorResults.length();
     inspectorStackList.ClearOptions();
     inspectorStackList.AddOption("Choose a stack to review");
     for (uint i = 0; i < inspectorResults.length(); i++)

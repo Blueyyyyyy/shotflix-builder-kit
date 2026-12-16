@@ -1,10 +1,14 @@
 UI::Button@ boxSelectButton, boxSelectSample, boxSelectStart, boxSelectClearFilters;
 UI::Dropdown@ boxSelectMatch, boxSelectHeight, boxSelectDepth, boxSelectOperation, boxSelectVisibility;
 UI::Slider@ boxSelectRange, boxSelectDepthRange;
+UI::CheckBox@ boxSkipRoom, extendSkipRoom;
+bool boxSkipRoomDuringDrag;
 UI::Text@ boxSelectReference, boxSelectRangeLabel, boxSelectDepthLabel, boxSelectStatus, boxSelectOverlayText;
 UI::Window@ boxSelectOverlay;
 UI::Rect@ boxSelectFrame;
 int boxSelectPage;
+const int freePieceBox = 0, snapPieceBox = 1, extendPieceBox = 2;
+int pieceBoxMode;
 bool boxSelectActive, boxSelectReady, boxSelectDragging, boxSelectScanning;
 float boxSelectStartX, boxSelectStartY, boxSelectLeft, boxSelectTop, boxSelectRight, boxSelectBottom;
 double boxSelectSampleX, boxSelectSampleY, boxSelectSampleZ;
@@ -40,6 +44,8 @@ void BuildBoxSelectPage()
     @boxSelectVisibility = kit.AddDropdown(355);
     boxSelectVisibility.AddOption("Through pieces");
     boxSelectVisibility.AddOption("Visible only");
+    kit.NewRow();
+    @boxSkipRoom = kit.AddCheckBox("Skip room surfaces");
     kit.NewRow();
     BuildBoxSelectViews();
 
@@ -152,16 +158,24 @@ void UpdateBoxSelectPage(float dt)
         boxSelectStatus.text = "Pick a sample with a visible finish or choose a different filter.";
         return;
     }
+    StartPieceBox(freePieceBox, directDrag);
+}
+
+bool StartPieceBox(int mode, bool directDrag = false)
+{
     float width, height;
-    if (!UI::ScreenSize(width, height)) return;
+    if (!UI::ScreenSize(width, height)) return false;
+    pieceBoxMode = mode;
+    boxSkipRoomDuringDrag = mode == freePieceBox ? boxSkipRoom.checked :
+                            mode == extendPieceBox && extendSkipRoom.checked;
     boxSelectStatus.text = "";
     boxSelectOverlay.SetRect(0, 0, width, height);
     boxSelectOverlayText.text = "Drag to select. Right-click to cancel.";
     boxSelectPrevious = Editor::Selection();
-    if (boxSelectOperation.selected != 0 && boxSelectPrevious.length() > boxSelectLimit)
+    if (mode == freePieceBox && boxSelectOperation.selected != 0 && boxSelectPrevious.length() > boxSelectLimit)
     {
         boxSelectStatus.text = "Start with a smaller selection to use Add or Remove.";
-        return;
+        return false;
     }
     boxSelectPreviousSorted = boxSelectPrevious;
     boxSelectPreviousSorted.sortAsc();
@@ -174,10 +188,31 @@ void UpdateBoxSelectPage(float dt)
         boxSelectReady = true;
         UpdateBoxSelectDrag(true);
     }
+    return true;
 }
 
-void EndBoxSelect(const string &in status)
+array<int> boxSelectionForTabs;
+
+void PreserveBoxSelectionForTabs(bool editing)
 {
+    if (boxSelectionForTabs.isEmpty()) return;
+    if (!editing || !kitOpen || (!kit.hovered && Input::Pressed(Input::MouseLeft)) ||
+        Input::Pressed(Input::Escape) || Input::Pressed(Input::Key(46)) ||
+        (Input::Down(Input::Key(17)) && (Input::Pressed(Input::Key(90)) || Input::Pressed(Input::Key(89)))))
+    {
+        boxSelectionForTabs.resize(0);
+        return;
+    }
+    array<int>@ selected = Editor::Selection();
+    if (selected.isEmpty() && kit.hovered && Input::Down(Input::MouseLeft))
+        Editor::Select(boxSelectionForTabs);
+    else if (!selected.isEmpty() && !SamePieceSelection(selected, boxSelectionForTabs))
+        boxSelectionForTabs.resize(0);
+}
+
+void EndBoxSelect(const string &in status, bool keepSelection = false)
+{
+    if (keepSelection) boxSelectionForTabs = Editor::Selection();
     ClearBoxSelectPreview();
     boxSelectActive = false;
     boxSelectReady = false;
@@ -193,13 +228,18 @@ void EndBoxSelect(const string &in status)
     boxSelectExpanded.resize(0);
     boxSelectRejected.resize(0);
     boxSelectMixed.resize(0);
-    boxSelectStatus.text = status;
+    if (pieceBoxMode == snapPieceBox) seamStatus.text = status;
+    else if (pieceBoxMode == extendPieceBox) extendStatus.text = status;
+    else boxSelectStatus.text = status;
+    pieceBoxMode = freePieceBox;
 }
 
 void ResetBoxSelect()
 {
     EndBoxSelect("");
+    boxSelectionForTabs.resize(0);
     ReleaseBoxSelectView();
+    boxSkipRoomDuringDrag = false;
     boxSelectSampleClass = "";
     boxSelectSampleFinish = "";
     boxSelectReference.text = "No sample selected.";
@@ -220,8 +260,31 @@ bool InBoxBand(int mode, double offset, double range)
            (mode == 2 && Math::abs(offset) <= range) || (mode == 3 && offset > range);
 }
 
+bool IsBoxRoomSurface(int id)
+{
+    MaterialPiece pose;
+    if (!ReadPiecePose(id, pose)) return false;
+    TrackPart part;
+    if (GetTrackPart(pose.kind, part) && (part.profile != 0 || part.arcRadius != 0 ||
+                                         part.kind.findFirst("BP_Ramp_") == 0)) return false;
+    TrackObstacle bounds;
+    if (!ReadTrackObstacle(pose.kind, pose, bounds)) return false;
+    array<double> half = {bounds.half.x, bounds.half.y, bounds.half.z};
+    half.sortAsc();
+    return half[1] >= 650 && half[2] >= 1100 && half[0] <= half[1] * .3;
+}
+
 bool PassesBoxSelectFilters(int id)
 {
+    if (boxSkipRoomDuringDrag && IsBoxRoomSurface(id)) return false;
+    if (pieceBoxMode == extendPieceBox) return CanCopyExtensionPiece(id);
+    if (pieceBoxMode == snapPieceBox)
+    {
+        if (id == trackAnchor) return false;
+        MaterialPiece pose;
+        TrackPart part;
+        return ReadTrackPart(id, pose, part) && part.EndCount() > 0;
+    }
     int height = boxSelectHeight.selected;
     int depth = boxSelectDepth.selected;
     if (height != 0 || depth != 0)
@@ -251,8 +314,8 @@ bool PassesBoxSelectFilters(int id)
 bool IsInBoxSelect(uint index)
 {
     int id = boxSelectPieces[index];
-    bool visibleOnly = boxSelectVisibility.selected != 0;
-    bool useBounds = boxSelectTouching || visibleOnly;
+    bool visibleOnly = (pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0);
+    bool useBounds = boxSelectTouching || visibleOnly || Editor::PieceClass(id) == "BP_Spline_C";
     float x, y;
     bool onScreen;
     BoxPieceBounds@ bounds;
@@ -270,8 +333,7 @@ bool IsInBoxSelect(uint index)
     bool inside = onScreen && x >= boxSelectLeft && x <= boxSelectRight &&
                   y >= boxSelectTop && y <= boxSelectBottom;
     if (boxSelectTouching && bounds.projected)
-        inside = bounds.right >= boxSelectLeft && bounds.left <= boxSelectRight &&
-                 bounds.bottom >= boxSelectTop && bounds.top <= boxSelectBottom;
+        inside = bounds.TouchesBox();
     return inside && PassesBoxSelectFilters(id) && (!visibleOnly || bounds.VisibleInBox());
 }
 
@@ -302,7 +364,7 @@ void ClearBoxSelectPreview()
 void PreviewBoxSelect()
 {
     // Limit viewport and outline calls per frame, even on a large map.
-    uint budget = boxSelectVisibility.selected != 0 ? 8 : (boxSelectTouching ? 24 : 96);
+    uint budget = (pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0) ? 8 : (boxSelectTouching ? 24 : 96);
     double until = Host::Time() + .004;
     while (budget-- != 0 && boxPreviewRemaining != 0 && Host::Time() < until)
     {
@@ -344,11 +406,61 @@ void CompleteBoxSelect(const array<int> &in matches, bool skippedMixedGroups = f
     Editor::Select(result);
     string status = "" + Editor::Selection().length() + " pieces selected.";
     if (skippedMixedGroups) status += " Groups with mixed matches were skipped.";
-    EndBoxSelect(status);
+    EndBoxSelect(status, true);
 }
 
 void ApplyFilteredBoxSelection()
 {
+    if (pieceBoxMode == extendPieceBox)
+    {
+        if (boxSelectMatches.isEmpty() || boxSelectMatches.length() > extensionLimit)
+        {
+            EndBoxSelect("Draw around up to " + extensionLimit + " route pieces.");
+            return;
+        }
+        Editor::Select(boxSelectMatches);
+        array<int>@ expanded = Editor::Selection();
+        bool excludedMember = false;
+        for (uint i = 0; !excludedMember && i < expanded.length(); i++)
+            excludedMember = !PassesBoxSelectFilters(expanded[i]);
+        if (excludedMember)
+        {
+            Editor::Select(boxSelectPrevious);
+            EndBoxSelect("A group includes an excluded piece. Deconstruct it or choose other route pieces.");
+            return;
+        }
+        uint count = expanded.length();
+        if (count > extensionLimit)
+        {
+            Editor::Select(boxSelectPrevious);
+            EndBoxSelect("This selection includes a group. Choose up to " + extensionLimit + " route pieces.");
+            return;
+        }
+        EndBoxSelect(count + " pieces selected. Choose Preview Extension.", true);
+        return;
+    }
+    if (pieceBoxMode == snapPieceBox)
+    {
+        if (boxSelectMatches.isEmpty() || boxSelectMatches.length() > 8)
+        {
+            EndBoxSelect("Draw around one to eight pieces to snap.");
+            return;
+        }
+        // Each move must target a loose piece. Leave grouped pieces alone
+        // instead of expanding them outside the box.
+        array<int> loose;
+        for (uint i = 0; i < boxSelectMatches.length(); i++)
+        {
+            array<int> one = {boxSelectMatches[i]};
+            Editor::Select(one);
+            if (SamePieceSelection(one, Editor::Selection())) loose.insertLast(one[0]);
+        }
+        if (loose.isEmpty()) Editor::Select(boxSelectPrevious);
+        else Editor::Select(loose);
+        EndBoxSelect(loose.isEmpty() ? "No loose pieces in the box." :
+            loose.length() + " pieces selected. Choose Preview Snap.");
+        return;
+    }
     if (boxSelectMatches.isEmpty())
     {
         EndBoxSelect("No pieces matched in the box.");
@@ -363,8 +475,8 @@ void ApplyFilteredBoxSelection()
         EndBoxSelect("Draw a smaller box to select up to " + boxSelectLimit + " pieces.");
         return;
     }
-    bool visibleOnly = boxSelectVisibility.selected != 0;
-    bool filtered = visibleOnly || boxSelectMatch.selected != 0 || boxSelectHeight.selected != 0 || boxSelectDepth.selected != 0;
+    bool visibleOnly = (pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0);
+    bool filtered = visibleOnly || boxSkipRoomDuringDrag || boxSelectMatch.selected != 0 || boxSelectHeight.selected != 0 || boxSelectDepth.selected != 0;
     if (filtered)
     {
         array<int> orderedMatches = boxSelectMatches;
@@ -378,7 +490,7 @@ void ApplyFilteredBoxSelection()
     if (!boxSelectMixed.isEmpty())
         boxSelectExpanded = selected;
     else if (boxSelectOperation.selected == 0)
-        EndBoxSelect("" + selected.length() + " pieces selected.");
+        EndBoxSelect("" + selected.length() + " pieces selected.", true);
     else
         CompleteBoxSelect(selected);
 }
@@ -415,7 +527,7 @@ void SkipMixedBoxGroups()
 
 void ScanBoxSelect()
 {
-    uint budget = boxSelectVisibility.selected != 0 ? 12 : (boxSelectTouching ? 48 : 160);
+    uint budget = (pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0) ? 12 : (boxSelectTouching ? 48 : 160);
     uint end = boxSelectScanIndex + budget;
     double until = Host::Time() + .004;
     for (; boxSelectScanIndex < end && boxSelectScanIndex < boxSelectPieces.length() && Host::Time() < until; boxSelectScanIndex++)
@@ -457,7 +569,7 @@ void UpdateBoxSelectDrag(bool editing)
     {
         if (!held || !inside) return;
         double eyeX, eyeY, eyeZ;
-        if (boxSelectDepth.selected != 0 &&
+        if (pieceBoxMode == freePieceBox && boxSelectDepth.selected != 0 &&
             !ReadBoxViewRay(eyeX, eyeY, eyeZ, boxSelectViewDX, boxSelectViewDY, boxSelectViewDZ))
         {
             EndBoxSelect("The view depth filter needs an active editor camera.");
@@ -495,7 +607,7 @@ void UpdateBoxSelectDrag(bool editing)
         {
             PreviewBoxSelect();
             string mode = boxSelectTouching ? "Touching the box" : "Centers in box";
-            if (boxSelectVisibility.selected != 0) mode += " / Visible only";
+            if ((pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0)) mode += " / Visible only";
             string progress = boxPreviewRemaining == 0 ? "" : " (updating)";
             string count = boxPreviewCount == 1 ? " matching piece" : " matching pieces";
             boxSelectOverlayText.text = mode + ": " + boxPreviewCount + count + progress;
@@ -511,3 +623,5 @@ void UpdateBoxSelectDrag(bool editing)
     boxSelectScanning = true;
     boxSelectOverlayText.text = "Finding pieces in the box...";
 }
+
+

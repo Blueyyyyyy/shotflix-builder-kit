@@ -12,14 +12,16 @@ class MaterialFinish
 {
     FinishCategory category;
     string name, path;
+    bool appliesToPieces = true;
 
     MaterialFinish() {}
 
-    MaterialFinish(FinishCategory category, const string &in name, const string &in path)
+    MaterialFinish(FinishCategory category, const string &in name, const string &in path, bool appliesToPieces = true)
     {
         this.category = category;
         this.name = name;
         this.path = path;
+        this.appliesToPieces = appliesToPieces;
     }
 }
 
@@ -200,7 +202,7 @@ const array<MaterialFinish> materialFinishes = {
     MaterialFinish(EffectFinish, "M_EventLeth",
         "/Game/UI/MainMenu/Styles/M_EventLeth.M_EventLeth"),
     MaterialFinish(EffectFinish, "M_ExpandableAreaBrushFIX",
-        "/Game/Art/UI/M_ExpandableAreaBrushFIX.M_ExpandableAreaBrushFIX"),
+        "/Game/Art/UI/M_ExpandableAreaBrushFIX.M_ExpandableAreaBrushFIX", false),
     MaterialFinish(EffectFinish, "M_LaserBurnDissolve",
         "/Game/Art/VFX/Lasers/M_LaserBurnDissolve.M_LaserBurnDissolve"),
     MaterialFinish(EffectFinish, "M_LavaBall_Ghost",
@@ -775,3 +777,4 @@ const array<MaterialFinish> materialFinishes = {
     MaterialFinish(OtherFinish, "WorldGridMaterial",
         "/Game/Art/Stadium/Arena/ArenaMeshes/WorldGridMaterial.WorldGridMaterial")
 };
+

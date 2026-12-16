@@ -1,3 +1,46 @@
+UI::Button@ returnDeconstructedPrefab;
+array<int> lastDeconstructedPieces;
+bool prefabListLoaded;
+string lastDeconstructedName;
+int deconstructedMap = -1;
+
+void RememberDeconstruction(const array<int> &in pieces, const string &in group)
+{
+    lastDeconstructedPieces = pieces;
+    lastDeconstructedName = group == "" ? "RestoredPrefab" : group;
+    deconstructedMap = Host::MapNumber();
+}
+
+bool CanReturnDeconstructedPrefab(const array<int> &in selection)
+{
+    if (deconstructedMap != Host::MapNumber() || lastDeconstructedPieces.isEmpty()) return false;
+    for (uint i = 0; i < selection.length(); i++)
+        if (lastDeconstructedPieces.find(selection[i]) < 0) return false;
+    for (uint i = 0; i < lastDeconstructedPieces.length(); i++)
+        if (Editor::PieceClass(lastDeconstructedPieces[i]) == "") return false;
+    return true;
+}
+
+void ReturnDeconstructedPrefab(const array<int> &in selection)
+{
+    Editor::Select(lastDeconstructedPieces);
+    if (!SamePieceSelection(lastDeconstructedPieces, Editor::Selection()))
+    {
+        Editor::Select(selection);
+        materialPrefabStatus.text = "Some pieces are grouped with other assets. Select the original pieces before regrouping.";
+        return;
+    }
+    if (!Editor::GroupSelection(lastDeconstructedName))
+    {
+        Editor::Select(selection);
+        materialPrefabStatus.text = "Ballest could not regroup the deconstructed pieces.";
+        return;
+    }
+    RememberPlacedMaterialPrefab(lastDeconstructedPieces);
+    lastDeconstructedPieces.resize(0);
+    materialPrefabStatus.text = "Returned the prefab to solid state.";
+}
+
 const string materialPrefabPrefix = "ShotFlix_Material_";
 const string temporaryMaterialPrefix = "ShotFlix_BuilderKit_Tmp_";
 UI::Dropdown@ materialPrefabList;
@@ -45,6 +88,10 @@ void BuildPrefabPage()
     @copyPlacedMaterialPrefab = kit.AddButton("Copy placed prefab");
     copyPlacedMaterialPrefab.SetTooltip("Place a copy with the selected prefab's current layout and finishes.");
     @deconstructMaterialPrefab = kit.AddButton("Deconstruct prefab");
+    kit.NewRow();
+    @returnDeconstructedPrefab = kit.AddButton("Return Deconstruct to Solid State");
+    returnDeconstructedPrefab.SetTooltip("Group the pieces from the most recent deconstruction in their current positions.");
+    returnDeconstructedPrefab.visible = false;
     deconstructMaterialPrefab.SetTooltip("Keep every piece in place and make it independently editable.");
     kit.NewRow();
     ResetPrefabPage();
@@ -75,14 +122,22 @@ void ShowMaterialPrefab()
 void RefreshMaterialPrefabs(const string &in selected = "")
 {
     array<string>@ files = Prefabs::List();
-    materialPrefabs.resize(0);
+    array<string> saved;
     for (uint i = 0; i < files.length(); i++)
-        if (files[i].findFirst(materialPrefabPrefix) == 0) materialPrefabs.insertLast(files[i]);
-    materialPrefabList.ClearOptions();
-    materialPrefabList.AddOption(materialPrefabs.isEmpty() ? "No saved prefabs" : "Choose a saved prefab");
-    for (uint i = 0; i < materialPrefabs.length(); i++)
-        materialPrefabList.AddOption(MaterialPrefabLabel(materialPrefabs[i]));
-    materialPrefabList.selected = materialPrefabs.find(selected) + 1;
+        if (files[i].findFirst(materialPrefabPrefix) == 0) saved.insertLast(files[i]);
+    int index = saved.find(selected) + 1;
+    if (prefabListLoaded && saved == materialPrefabs && materialPrefabList.selected == index) return;
+    bool listChanged = !prefabListLoaded || saved != materialPrefabs;
+    prefabListLoaded = true;
+    if (listChanged)
+    {
+        materialPrefabs = saved;
+        materialPrefabList.ClearOptions();
+        materialPrefabList.AddOption(materialPrefabs.isEmpty() ? "No saved prefabs" : "Choose a saved prefab");
+        for (uint i = 0; i < materialPrefabs.length(); i++)
+            materialPrefabList.AddOption(MaterialPrefabLabel(materialPrefabs[i]));
+    }
+    if (materialPrefabList.selected != index) materialPrefabList.selected = index;
     ShowMaterialPrefab();
 }
 
@@ -100,6 +155,7 @@ void ResetPrefabPage()
     materialPrefabList.selected = 0;
     copyPlacedMaterialPrefab.visible = false;
     deconstructMaterialPrefab.visible = false;
+    returnDeconstructedPrefab.visible = false;
 }
 
 void RememberPlacedMaterialPrefab(const array<int> &in pieces)
@@ -117,10 +173,23 @@ int SelectedPlacedMaterialPrefab(const array<int> &in selection)
     return -1;
 }
 
+bool ReadPrefabCopyPoses(const array<int> &in ids, array<MaterialPiece> &out poses)
+{
+    poses.resize(ids.length());
+    for (uint i = 0; i < ids.length(); i++)
+    {
+        if (!ReadPiecePose(ids[i], poses[i])) return false;
+        string kind = poses[i].kind;
+        if (!CanReplaceMaterialClass(kind) && (kind != "BP_Spline_C" || Editor::CurveData(ids[i]) == ""))
+            return false;
+    }
+    return true;
+}
+ 
 void CopyPlacedMaterialPrefab(const array<int> &in selection)
 {
     array<MaterialPiece> sourcePoses, copyPoses;
-    if (!IsSingleMaterialGroup(selection) || !ReadReplacementPieces(selection, sourcePoses))
+    if (!IsSingleMaterialGroup(selection) || !ReadPrefabCopyPoses(selection, sourcePoses))
     {
         materialPrefabStatus.text = "Select one placed prefab made of supported pieces to copy it.";
         return;
@@ -136,7 +205,7 @@ void CopyPlacedMaterialPrefab(const array<int> &in selection)
     array<int>@ copies = Prefabs::Spawn(file, reply);
     string copied = copies.length() == selection.length() ? ReadPlacedSnapshot(file, copies.length()) : "";
     bool verified = SameMaterialItemStates(original, copied);
-    if (verified && ReadReplacementPieces(copies, copyPoses))
+    if (verified && ReadPrefabCopyPoses(copies, copyPoses))
     {
         double x = 0, y = 0, z = 0;
         for (uint i = 0; i < sourcePoses.length(); i++)
@@ -315,6 +384,13 @@ void UpdatePrefabPage(bool editing)
     int selectedPlaced = canUsePlaced ? SelectedPlacedMaterialPrefab(selection) : -1;
     copyPlacedMaterialPrefab.visible = canUsePlaced && selection.length() >= 2 && selection.length() <= 4096;
     deconstructMaterialPrefab.visible = selectedPlaced >= 0 && selection.length() <= maxFinishSelection;
+    bool canReturn = canUsePlaced && CanReturnDeconstructedPrefab(selection);
+    if (returnDeconstructedPrefab.visible != canReturn) returnDeconstructedPrefab.visible = canReturn;
+    if (canReturn && returnDeconstructedPrefab.Clicked())
+    {
+        ReturnDeconstructedPrefab(selection);
+        return;
+    }
     if (copyPlacedMaterialPrefab.visible && copyPlacedMaterialPrefab.Clicked())
     {
         CopyPlacedMaterialPrefab(selection);

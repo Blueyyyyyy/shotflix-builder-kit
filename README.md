@@ -1,18 +1,32 @@
 # ShotFlix Builder Kit
 
-I made ShotFlix Builder Kit for building maps in **Ballest of Them All**. It lets you use hidden finishes from the game files, select groups of pieces by dragging a box, find pieces stacked on top of each other, keep private notes for each track, and save builds to reuse on other maps.
+I made ShotFlix Builder Kit for building maps in **Ballest of Them All**. It lets you use hidden finishes from the game files, select groups of pieces by dragging a box, find stacked duplicates, keep private track notes, save builds to reuse on other maps, and snap or extend your track.
 
 ## Requirements and installation
 
-The kit requires **Ballest Plugin Manager host 0.39.0 or later**. It runs on its own with Plugin Manager.
+The kit requires **Ballest Plugin Manager host 0.40.1 or later**. It runs on its own with Plugin Manager.
 
-For a manual install from this repository, download the source and put its contents in a folder named `shotflix-builder-kit` inside your Ballest installation's `Ballest/Binaries/Win64/plugins` directory. Keep `info.toml`, both `.png` files, and the `.as` files directly inside that folder. Restart Ballest, open **Plugins**, and make sure **ShotFlix Builder Kit** is enabled. Open a local map in **Create** and click **builder kit** in the footer.
+For a manual install from this repository, download the source and put its contents in a folder named `shotflix-builder-kit` inside your Ballest installation's `Ballest/Binaries/Win64/plugins` directory. Keep `info.toml`, both `.png` files, and the `.as` files directly inside that folder. Restart Ballest, open **Plugins**, and make sure **ShotFlix Builder Kit** is enabled. Open a local map in **Create** and press **F1** or click **builder kit** in the footer. Press **F1** again to hide the kit.
 
 If you test in a developer sandbox, start Steam normally first and launch the sandbox with its own `-UserDir`. Material replacement uses temporary prefabs, so a sandbox with a shared game save folder can block the operation.
 
-You can also turn on **ShotFlix Builder Kit Info** in the plugin's Settings for a quick guide to Box Select and the four tabs.
+You can also turn on **ShotFlix Builder Kit Info** in the plugin's Settings for a guide to Materials, Build Inspector, Track Notes, Prefabs, Box Select, and Snap and Extend Pieces.
 
 Click **Minimize** to tuck the kit away while you build. The small **+** button restores the panel where you left off.
+
+## Video demos
+
+These 1080p clips have on-screen captions and can be followed with the sound off.
+
+| Demo | What it shows |
+| --- | --- |
+| [Materials](https://github.com/Blueyyyyyy/shotflix-builder-kit/releases/download/v0.3.45/materials.mp4) | Apply two hidden finishes to the same selection |
+| [Build Inspector](https://github.com/Blueyyyyyy/shotflix-builder-kit/releases/download/v0.3.45/build-inspector.mp4) | Count pieces, highlight duplicates, and remove extra copies |
+| [Track Notes](https://github.com/Blueyyyyyy/shotflix-builder-kit/releases/download/v0.3.45/track-notes.mp4) | Create, edit, and reopen a local note |
+| [Prefabs](https://github.com/Blueyyyyyy/shotflix-builder-kit/releases/download/v0.3.45/prefabs.mp4) | Save, place, deconstruct, and regroup a build |
+| [Box Select](https://github.com/Blueyyyyyy/shotflix-builder-kit/releases/download/v0.3.45/box-select.mp4) | Use both drag directions and skip room surfaces |
+| [Snap Pieces](https://github.com/Blueyyyyyy/shotflix-builder-kit/releases/download/v0.3.45/snap-pieces.mp4) | Align riding edges and rotate the snapped piece |
+| [Extend Build](https://github.com/Blueyyyyyy/shotflix-builder-kit/releases/download/v0.3.45/extend-build.mp4) | Compare previews, keep or close gaps, and remove the extension |
 
 ## Box Select
 
@@ -25,7 +39,7 @@ Open the dashed-square icon. In **Free camera**, click **Draw selection box**, t
 
 Use **Replace selection** to start a fresh selection when the box finds a match. Use **Add to selection** to keep the current highlights and gather pieces across multiple drags or camera views. Use **Remove from selection** to unhighlight the pieces you box over. The remaining pieces stay selected.
 
-By default, Box Select includes all piece types, heights, and view depths. Use **Use selected piece as sample** to filter by type, finish, height, or distance from the camera. **Clear filters** restores the unfiltered settings. Prefab groups stay together. Box Select skips a group if an active filter would pull excluded pieces into the result. You can select up to 160 pieces. Press **Escape** or right-click to cancel a drag.
+By default, Box Select includes all piece types, heights, and view depths. Use **Use selected piece as sample** to filter by type, finish, height, or distance from the camera. **Clear filters** restores the unfiltered settings. Enable **Skip room surfaces** to leave broad, flat walls, floors, and ceilings out of either drag direction. The filter uses the pieces' dimensions and proportions. Open **Materials** to paint the resulting selection. Prefab groups stay together. Box Select skips a group if an active filter would pull excluded pieces into the result. You can select up to 160 pieces. Press **Escape** or right-click to cancel a drag.
 
 ## Materials
 
@@ -34,7 +48,7 @@ By default, Box Select includes all piece types, heights, and view depths. Use *
 3. For 17 or more pieces, click **Apply to selection** above the material categories. The prompt shows how many individual pieces will change. A group counts as the pieces it contains.
 4. The catalog stays open and the finished pieces stay selected. Click **Undo last replacement** to go back one change or **Restore original finish** to go back to each piece's starting finish. Applying a finish to a different selection starts a new set of changes.
 
-You can repaint several placed prefab groups in one batch, including copies whose hidden finishes reverted to a default material. Each group keeps its layout and position. Pieces that were already separate stay independently editable. A finish change uses temporary prefabs internally and can add several steps to the editor's undo history. Use the kit's two undo buttons for finish changes.
+The kit prepares temporary copies offscreen while applying or restoring a finish. You can repaint several placed prefab groups in one batch, including copies whose hidden finishes reverted to a default material. Each group keeps its layout and position. Pieces that were already separate stay independently editable. A finish change uses temporary prefabs internally and can add several steps to the editor's undo history. Use the kit's two undo buttons for finish changes.
 
 The catalog includes wood, glass, metals, concrete, ball and effect finishes, and finishes from the stadium and track assets. These are built-in game materials that are usually hidden from the editor's standard paint palette. Finishes have their own textures, colors, and transparency. The regular editor swatches can replace the selected finish, so choose a variant in the kit if you want to keep its wood grain or glass look.
 
@@ -60,7 +74,21 @@ Open another local map, choose the prefab under **Saved prefabs**, and click **P
 
 Select one complete placed group and click **Copy placed prefab** to duplicate its layout and current finishes in front of the camera. This works with groups already on a reopened map. Ballest's native **Ctrl+C** and **Ctrl+V** can reset hidden materials to the default finish.
 
-For a prefab placed or copied with the kit during the current editing session, **Deconstruct prefab** separates the group into individually editable pieces at their current positions, rotations, and scales. Each piece keeps its finish, and the saved prefab stays in the library. Deconstruction supports up to 128 pieces and stops if the kit cannot verify the pieces.
+For a prefab placed or copied with the kit during the current editing session, **Deconstruct prefab** separates the group into individually editable pieces at their current positions, rotations, and scales. Each piece keeps its finish, and the saved prefab stays in the library. Deconstruction supports up to 128 pieces and checks the layout, finishes, and saved settings before committing. The move arrows follow the individual piece you select. Click **Return Deconstruct to Solid State** to regroup the latest deconstruction at its current positions.
+
+## Snap and Extend Pieces
+
+### Snap Pieces
+
+Choose an anchor to keep it fixed, then select the pieces to move. **Preview Snap** shows how the riding edges will meet, and **Apply Snap** commits a clear preview. The tool can match width and riding height across supported ramps, tracks, pipes, wedges, and bent pieces.
+
+Select one joined piece and click **Rotate** to turn it at its current seam. Apply the rotation and repeat as needed. Select the piece and its anchor together to try the anchor's other open endpoints. A red preview shows a blocked rotation.
+
+### Extend Build
+
+Select the pieces you want to reuse, either by hand or with **Draw selection box**. The **Skip room surfaces** checkbox is also available here. Pick how many pieces to add, then choose **Preview Extension**. The planner draws from the whole selection and looks for a clear continuation. It uses the count you chose and may skip a piece that does not fit. Selections with shapes such as cones and cylinders can repeat your existing arrangement. Start pads, checkpoints, and finishes stay in place.
+
+Preview up to three distinct layouts when the editor geometry allows them. If the selected pieces form a row with uneven gaps, those distances repeat in order. Use **Snap Preview** to close those gaps or **Restore Spacing** to bring them back before clicking **Place Pieces**. **Remove Only What Was Added** removes the most recent extension.
 
 ## Bug reports
 
@@ -69,6 +97,19 @@ If you find any materials that are invisible when applying them, please tag me i
 For other bugs, tag me there with the tab you were using, the steps that reproduce the issue, and your Plugin Manager version. If the problem involves a finish, please include the editor piece you applied it to.
 
 ## Updates
+
+### 0.3.45
+
+Changes since the previous public release, 0.3.35.
+
+- Added **F1** to show or hide the kit and updated its Settings guide.
+- Added **Snap Pieces** and **Extend Build**, including riding-edge alignment for wedges and bent assets, repeatable rotation at the same seam, distinct layout previews, and extension removal.
+- Extend Build draws from selected shapes as well as pieces with riding edges. It keeps the requested count and preserves the selected pieces' finishes. Uneven spacing can be kept, snapped closed in the preview, or restored before placing.
+- **Skip room surfaces** is available in Box Select and Extend Build. Box selections carry over to Materials.
+- Material replacement and restoration stage working copies offscreen. Large replacements split the work across frames to keep the editor responsive.
+- Prefab deconstruction stages the work offscreen, verifies the full layout and saved properties, and keeps each piece's move arrows aligned. **Return Deconstruct to Solid State** regroups the most recent deconstruction.
+- Reduced visible editor flashes during duplicate highlighting, material replacement, resizing, and deconstruction.
+- Requires Plugin Manager host **0.40.1** or later. Tested locally with **0.40.2**.
 
 ### 0.3.35
 

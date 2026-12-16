@@ -7,6 +7,7 @@ const array<string> boxPieceClasses = {
     "BP_GlossyRed_Capsule_C",
     "BP_GlossyRed_Capsule_FlatBottom_C",
     "BP_GlossyRed_EighthSphere_C",
+    "BP_GlossyRed_EquilateralWedge_C",
     "BP_GlossyRed_HalfCapsule_C",
     "BP_GlossyRed_HalfCapsule_FlatBottom_C",
     "BP_GlossyRed_HalfSphere_C",
@@ -32,6 +33,7 @@ const array<string> boxPieceClasses = {
     "BP_GlossyRed_Tube_Bend_90_C",
     "BP_GlossyRed_Tube_Funnel_C",
     "BP_GlossyRed_Tube_Straight_C",
+    "BP_GlossyRed_Wedge_C",
     "BP_GlossyRed_WholeSphere_C",
     "BP_Misc_Pinched1_C",
     "BP_PhysicsPaddle_C",
@@ -147,6 +149,7 @@ const array<double> boxPieceSizes = {
     -250.00, -250.00, -500.00, 250.00, 250.00, 500.00,
     -250.00, -250.00, -346.50, 250.00, 250.00, 346.50,
     -250.00, -250.00, -250.00, 250.00, 250.00, 250.00,
+    -500, -500, -433.013, 500, 500, 433.013,
     -125.09, -250.00, -500.00, 125.09, 250.00, 500.00,
     -125.09, -250.00, -346.50, 125.09, 250.00, 346.50,
     -250.00, -500.00, -500.00, 250.00, 500.00, 500.00,
@@ -172,6 +175,7 @@ const array<double> boxPieceSizes = {
     -0.00, -150.00, -150.00, 559.15, 150.00, 159.15,
     -0.00, -238.79, -238.79, 500.00, 238.79, 238.79,
     -0.00, -150.00, -150.00, 500.00, 150.00, 150.00,
+    -500, -500, -500, 500, 500, 500,
     -500.00, -500.00, -500.00, 500.00, 500.00, 500.00,
     -500.00, -250.00, -0.00, 500.00, 250.00, 100.00,
     -297.13, -37.50, -42.51, 37.50, 37.50, 36.22,
@@ -293,6 +297,29 @@ int BoxPieceSizeIndex(const string &in kind)
     return -1;
 }
 
+class BoxCurveProjection
+{
+    float left, top, right, bottom;
+    bool projected;
+
+    void Add(const SeamVector &in world)
+    {
+        float x, y;
+        if (!Camera::Project(world.x, world.y, world.z, x, y)) return;
+        if (!projected || x < left) left = x;
+        if (!projected || x > right) right = x;
+        if (!projected || y < top) top = y;
+        if (!projected || y > bottom) bottom = y;
+        projected = true;
+    }
+
+    bool TouchesBox() const
+    {
+        return projected && right >= boxSelectLeft && left <= boxSelectRight &&
+               bottom >= boxSelectTop && top <= boxSelectBottom;
+    }
+}
+
 class BoxPieceBounds
 {
     float centerX, centerY;
@@ -301,6 +328,9 @@ class BoxPieceBounds
     double x, y, z;
     array<double> worldAxes(9);
     array<double> halfSize(3);
+    array<BoxCurveProjection> curveSections;
+    array<SeamVector> curveCenters;
+    double curveHitRadius;
 
     BoxPieceBounds(int id)
     {
@@ -310,7 +340,13 @@ class BoxPieceBounds
     void Measure(int id)
     {
         centerOnScreen = Editor::ScreenPosition(id, centerX, centerY);
-        int sizeIndex = BoxPieceSizeIndex(Editor::PieceClass(id));
+        string kind = Editor::PieceClass(id);
+        if (kind == "BP_Spline_C")
+        {
+            MeasureCurve(id);
+            return;
+        }
+        int sizeIndex = BoxPieceSizeIndex(kind);
         if (sizeIndex < 0) return;
 
         double sx, sy, sz, pitch, yaw, roll;
@@ -354,8 +390,76 @@ class BoxPieceBounds
         }
     }
 
+    void MeasureCurve(int id)
+    {
+        MaterialPiece pose;
+        TrackPart part;
+        if (!ReadTrackPart(id, pose, part) || part.centerline.length() < 2) return;
+        SeamFrame actor = PieceSeamFrame(pose);
+        SeamVector origin = SeamOrigin(pose);
+        uint count = part.centerline.length();
+        curveSections.resize(count - 1);
+        double widest = pose.sx > pose.sy ? pose.sx : pose.sy;
+        double below = Math::abs(part.curveBottom), above = Math::abs(part.curveTop);
+        curveHitRadius = part.curveWidth * .5 * widest +
+                         (below > above ? below : above) * pose.sz;
+        for (uint i = 0; i < count; i++)
+        {
+            SeamVector center = origin + actor.Rotate(ScaleSeamVector(pose, part.centerline[i]));
+            curveCenters.insertLast(center);
+            SeamVector tangent = part.centerline[i + 1 < count ? i + 1 : i] -
+                                 part.centerline[i > 0 ? i - 1 : i];
+            SeamFrame frame(tangent, part.centerlineAcross[i]);
+            for (int side = -1; side <= 1; side += 2)
+                for (int layer = 0; layer < 2; layer++)
+                {
+                    double height = layer == 0 ? part.curveBottom : part.curveTop;
+                    SeamVector offset = frame.right * (side * part.curveWidth * .5) + frame.up * height;
+                    SeamVector point = center + actor.Rotate(ScaleSeamVector(pose, offset));
+                    if (i > 0) curveSections[i - 1].Add(point);
+                    if (i + 1 < count) curveSections[i].Add(point);
+                }
+        }
+        SeamVector middle = curveCenters[count / 2];
+        centerOnScreen = Camera::Project(middle.x, middle.y, middle.z, centerX, centerY);
+        for (uint i = 0; i < curveSections.length(); i++)
+        {
+            BoxCurveProjection section = curveSections[i];
+            if (!section.projected) continue;
+            if (!projected || section.left < left) left = section.left;
+            if (!projected || section.right > right) right = section.right;
+            if (!projected || section.top < top) top = section.top;
+            if (!projected || section.bottom > bottom) bottom = section.bottom;
+            projected = true;
+        }
+    }
+
+    bool TouchesBox() const
+    {
+        if (!projected || right < boxSelectLeft || left > boxSelectRight ||
+            bottom < boxSelectTop || top > boxSelectBottom) return false;
+        if (curveSections.isEmpty()) return true;
+        for (uint i = 0; i < curveSections.length(); i++)
+            if (curveSections[i].TouchesBox()) return true;
+        return false;
+    }
+
     bool ContainsHit(double wx, double wy, double wz) const
     {
+        if (!curveCenters.isEmpty())
+        {
+            SeamVector hit(wx, wy, wz);
+            for (uint i = 1; i < curveCenters.length(); i++)
+            {
+                SeamVector start = curveCenters[i - 1];
+                SeamVector span = curveCenters[i] - start;
+                double squared = span.Dot(span);
+                double t = squared > .001 ? (hit - start).Dot(span) / squared : 0;
+                t = t < 0 ? 0 : (t > 1 ? 1 : t);
+                if ((hit - start - span * t).Size() <= curveHitRadius + 2) return true;
+            }
+            return false;
+        }
         for (uint axis = 0; axis < 3; axis++)
         {
             double distance = (wx - x) * worldAxes[axis * 3] +
