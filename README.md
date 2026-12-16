@@ -24,8 +24,6 @@ Click **Minimize** to tuck the kit away while you build. The small **+** button 
 - [Snap Pieces](#snap-pieces)
 - [Extend Build](#extend-build)
 
-[Download the original MP4s from the release](https://github.com/Blueyyyyyy/shotflix-builder-kit/releases/tag/v0.3.45).
-
 ## Box Select
 
 Open the dashed-square icon. In **Free camera**, click **Draw selection box**, then hold left-click and drag. In a preset view, drag directly on the map. Presets center on the track or the selected pieces. Use **Focus on selection** to recenter, hold right-click to look around, and use **W**, **A**, **S**, and **D** to move along the track. The presets include **Top down**, **Bottom up**, and four side views.
@@ -39,7 +37,7 @@ Use **Replace selection** to start a fresh selection when the box finds a match.
 
 By default, Box Select includes all piece types, heights, and view depths. Use **Use selected piece as sample** to filter by type, finish, height, or distance from the camera. **Clear filters** restores the unfiltered settings. Enable **Skip room surfaces** to leave broad, flat walls, floors, and ceilings out of either drag direction. The filter uses the pieces' dimensions and proportions. Open **Materials** to paint the resulting selection. Prefab groups stay together. Box Select skips a group if an active filter would pull excluded pieces into the result. You can select up to 160 pieces. Press **Escape** or right-click to cancel a drag.
 
-https://github.com/user-attachments/assets/06a41ad3-9065-4052-8780-840e0e3698f7
+https://github.com/user-attachments/assets/8b6bc17a-496b-4fa8-a905-fc0bb98ba29e
 
 ## Materials
 
@@ -54,7 +52,7 @@ The catalog includes wood, glass, metals, concrete, ball and effect finishes, an
 
 Choose ordinary ramps, tracks, pipes, rails, shapes, bowls, tubes, bevel pieces, bumpers, tunnels, or supported glass and scenery pieces. Gameplay and special-rendered pieces such as checkpoints, working lights, moving machinery, decals, and hazards require a different editing path. Compatibility and visibility vary by piece and finish. Some animated, transparent, or effect materials can add rendering cost when used on many pieces.
 
-https://github.com/user-attachments/assets/4d6a94d5-ad55-4295-ae51-00b364f328c6
+https://github.com/user-attachments/assets/f70331ba-78ec-4ce0-8a89-c2a3e89af8fe
 
 ## Build Inspector
 
@@ -62,7 +60,7 @@ Click **Count pieces** for the map total. **Find and highlight** checks stacked 
 
 Review the highlights before choosing **Delete highlighted copies**. Batch deletion removes extra geometry copies and keeps one piece per stack. Other confirmed stacks can be reviewed and removed individually. Press **Ctrl+Z** once to undo that deletion.
 
-https://github.com/user-attachments/assets/1549b0c6-c541-42ca-81d7-504d4ec89682
+https://github.com/user-attachments/assets/49c201f5-73a8-439e-9dde-55fe7d2cbd6c
 
 ## Track Notes
 
@@ -70,7 +68,7 @@ Click **Use current track**, or enter a name and click **Open named track**. Cli
 
 Notes stay on your PC. **Copy note** copies the selected note's title and body. Use the kit to manage individual notes and track folders.
 
-https://github.com/user-attachments/assets/79037fbc-3fd5-4b29-8eeb-32dd6cf07eea
+https://github.com/user-attachments/assets/330fb30e-f925-435c-9632-e435c6f9981f
 
 ## Prefabs
 
@@ -82,7 +80,7 @@ Select one complete placed group and click **Copy placed prefab** to duplicate i
 
 For a prefab placed or copied with the kit during the current editing session, **Deconstruct prefab** separates the group into individually editable pieces at their current positions, rotations, and scales. Each piece keeps its finish, and the saved prefab stays in the library. Deconstruction supports up to 128 pieces and checks the layout, finishes, and saved settings before committing. The move arrows follow the individual piece you select. Click **Return Deconstruct to Solid State** to regroup the latest deconstruction at its current positions.
 
-https://github.com/user-attachments/assets/9800921c-2c0a-426c-b223-1423385720b9
+https://github.com/user-attachments/assets/44643ddf-9e1b-4ffd-bb04-76383af6e396
 
 ## Snap and Extend Pieces
 
@@ -92,7 +90,7 @@ Choose an anchor to keep it fixed, then select the pieces to move. **Preview Sna
 
 Select one joined piece and click **Rotate** to turn it at its current seam. Apply the rotation and repeat as needed. Select the piece and its anchor together to try the anchor's other open endpoints. A red preview shows a blocked rotation.
 
-https://github.com/user-attachments/assets/b31edc8c-7a06-412e-ba69-959ae54ead68
+https://github.com/user-attachments/assets/34408411-8f3f-4ee0-b3eb-0f7316ad1d49
 
 ### Extend Build
 
@@ -100,7 +98,7 @@ Select the pieces you want to reuse, either by hand or with **Draw selection box
 
 Preview up to three distinct layouts when the editor geometry allows them. If the selected pieces form a row with uneven gaps, those distances repeat in order. Use **Snap Preview** to close those gaps or **Restore Spacing** to bring them back before clicking **Place Pieces**. **Remove Only What Was Added** removes the most recent extension.
 
-https://github.com/user-attachments/assets/e66dd8b7-d9bc-4bfc-800c-b90b1df05a80
+https://github.com/user-attachments/assets/312716f3-42db-4a40-9e6b-f07da63d3efd
 
 ## Bug reports
 
