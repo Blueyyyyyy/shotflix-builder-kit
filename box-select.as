@@ -22,7 +22,7 @@ array<BoxPieceBounds@> boxSelectBounds;
 bool boxSelectTouching;
 float boxSelectEndX, boxSelectEndY;
 // The editor selects synchronously. Bound how much work one drag can ask it to do.
-const uint boxSelectLimit = 160;
+const uint boxSelectLimit = 256;
 
 void BuildBoxSelectHeader()
 {
@@ -192,6 +192,9 @@ bool StartPieceBox(int mode, bool directDrag = false)
 }
 
 array<int> boxSelectionForTabs;
+int boxCommitPhase;
+array<int> boxCommitResult;
+bool boxCommitSkippedGroups;
 
 void PreserveBoxSelectionForTabs(bool editing)
 {
@@ -213,6 +216,8 @@ void PreserveBoxSelectionForTabs(bool editing)
 void EndBoxSelect(const string &in status, bool keepSelection = false)
 {
     if (keepSelection) boxSelectionForTabs = Editor::Selection();
+    boxCommitPhase = 0;
+    boxCommitResult.resize(0);
     ClearBoxSelectPreview();
     boxSelectActive = false;
     boxSelectReady = false;
@@ -399,14 +404,13 @@ void CompleteBoxSelect(const array<int> &in matches, bool skippedMixedGroups = f
     }
     if (result.length() > boxSelectLimit)
     {
-        Editor::Select(boxSelectPrevious);
-        EndBoxSelect("Draw a smaller box to select up to " + boxSelectLimit + " pieces.");
+        boxCommitResult = boxSelectPrevious;
+        boxCommitPhase = 5;
         return;
     }
-    Editor::Select(result);
-    string status = "" + Editor::Selection().length() + " pieces selected.";
-    if (skippedMixedGroups) status += " Groups with mixed matches were skipped.";
-    EndBoxSelect(status, true);
+    boxCommitResult = result;
+    boxCommitSkippedGroups = skippedMixedGroups;
+    boxCommitPhase = 3;
 }
 
 void ApplyFilteredBoxSelection()
@@ -467,12 +471,16 @@ void ApplyFilteredBoxSelection()
         return;
     }
     ClearBoxSelectPreview();
-    Editor::Select(boxSelectMatches);
+    boxCommitPhase = 1;
+}
+
+void CheckExpandedBoxSelection()
+{
     array<int>@ selected = Editor::Selection();
     if (selected.length() > boxSelectLimit)
     {
-        Editor::Select(boxSelectPrevious);
-        EndBoxSelect("Draw a smaller box to select up to " + boxSelectLimit + " pieces.");
+        boxCommitResult = boxSelectPrevious;
+        boxCommitPhase = 5;
         return;
     }
     bool visibleOnly = (pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0);
@@ -488,7 +496,10 @@ void ApplyFilteredBoxSelection()
         }
     }
     if (!boxSelectMixed.isEmpty())
+    {
         boxSelectExpanded = selected;
+        boxCommitPhase = 0;
+    }
     else if (boxSelectOperation.selected == 0)
         EndBoxSelect("" + selected.length() + " pieces selected.", true);
     else
@@ -525,6 +536,38 @@ void SkipMixedBoxGroups()
     CompleteBoxSelect(compatible, true);
 }
 
+void CommitBoxSelection()
+{
+    if (boxCommitPhase == 1)
+    {
+        // Editor::Select is synchronous. Advance before it runs so a slow native
+        // refresh cannot make the next frame select the same pieces again.
+        boxCommitPhase = 2;
+        Editor::Select(boxSelectMatches);
+        return;
+    }
+    if (boxCommitPhase == 2)
+    {
+        CheckExpandedBoxSelection();
+        return;
+    }
+    if (boxCommitPhase == 3 || boxCommitPhase == 5)
+    {
+        boxCommitPhase++;
+        Editor::Select(boxCommitResult);
+        return;
+    }
+    uint count = Editor::Selection().length();
+    if (boxCommitPhase == 6)
+        EndBoxSelect("Select up to " + boxSelectLimit + " pieces. The previous selection was kept.", true);
+    else
+    {
+        string status = "" + count + " pieces selected.";
+        if (boxCommitSkippedGroups) status += " Groups with mixed matches were skipped.";
+        EndBoxSelect(status, true);
+    }
+}
+
 void ScanBoxSelect()
 {
     uint budget = (pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0) ? 12 : (boxSelectTouching ? 48 : 160);
@@ -538,7 +581,7 @@ void ScanBoxSelect()
         if (boxSelectMatches.length() > boxSelectLimit) break;
     }
     if (boxSelectMatches.length() > boxSelectLimit)
-        EndBoxSelect("Draw a smaller box to select up to " + boxSelectLimit + " pieces.");
+        EndBoxSelect("Select up to " + boxSelectLimit + " pieces. The previous selection was kept.", true);
     else if (boxSelectScanIndex == boxSelectPieces.length())
         ApplyFilteredBoxSelection();
 }
@@ -547,13 +590,14 @@ void UpdateBoxSelectDrag(bool editing)
 {
     if (!CanChangeMaterials(editing) || Input::Pressed(Input::Escape) || Input::Pressed(Input::MouseRight))
     {
-        if (editing && !boxSelectExpanded.isEmpty()) Editor::Select(boxSelectPrevious);
+        if (editing && (!boxSelectExpanded.isEmpty() || boxCommitPhase >= 2)) Editor::Select(boxSelectPrevious);
         EndBoxSelect("Box selection canceled.");
         return;
     }
     if (boxSelectScanning)
     {
-        if (boxSelectExpanded.isEmpty()) ScanBoxSelect();
+        if (boxCommitPhase != 0) CommitBoxSelection();
+        else if (boxSelectExpanded.isEmpty()) ScanBoxSelect();
         else SkipMixedBoxGroups();
         return;
     }
@@ -623,5 +667,3 @@ void UpdateBoxSelectDrag(bool editing)
     boxSelectScanning = true;
     boxSelectOverlayText.text = "Finding pieces in the box...";
 }
-
-

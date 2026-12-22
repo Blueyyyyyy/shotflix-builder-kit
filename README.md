@@ -35,7 +35,7 @@ Open the dashed-square icon. In **Free camera**, click **Draw selection box**, t
 
 Use **Replace selection** to start a fresh selection when the box finds a match. Use **Add to selection** to keep the current highlights and gather pieces across multiple drags or camera views. Use **Remove from selection** to unhighlight the pieces you box over. The remaining pieces stay selected.
 
-By default, Box Select includes all piece types, heights, and view depths. Use **Use selected piece as sample** to filter by type, finish, height, or distance from the camera. **Clear filters** restores the unfiltered settings. Enable **Skip room surfaces** to leave broad, flat walls, floors, and ceilings out of either drag direction. The filter uses the pieces' dimensions and proportions. Open **Materials** to paint the resulting selection. Prefab groups stay together. Box Select skips a group if an active filter would pull excluded pieces into the result. You can select up to 160 pieces. Press **Escape** or right-click to cancel a drag.
+By default, Box Select includes all piece types, heights, and view depths. Use **Use selected piece as sample** to filter by type, finish, height, or distance from the camera. **Clear filters** restores the unfiltered settings. Enable **Skip room surfaces** to leave broad, flat walls, floors, and ceilings out of either drag direction. The filter uses the pieces' dimensions and proportions. Open **Materials** to paint the resulting selection. Prefab groups stay together. Box Select skips a group if an active filter would pull excluded pieces into the result. You can select up to 256 pieces. An oversized drag keeps the previous selection. Press **Escape** or right-click to cancel a drag.
 
 https://github.com/user-attachments/assets/8b6bc17a-496b-4fa8-a905-fc0bb98ba29e
 
@@ -50,13 +50,15 @@ The kit prepares temporary copies offscreen while applying or restoring a finish
 
 The catalog includes wood, glass, metals, concrete, ball and effect finishes, and finishes from the stadium and track assets. These are built-in game materials that are usually hidden from the editor's standard paint palette. Finishes have their own textures, colors, and transparency. The regular editor swatches can replace the selected finish, so choose a variant in the kit if you want to keep its wood grain or glass look.
 
-Choose ordinary ramps, tracks, pipes, rails, shapes, bowls, tubes, bevel pieces, bumpers, tunnels, or supported glass and scenery pieces. Gameplay and special-rendered pieces such as checkpoints, working lights, moving machinery, decals, and hazards require a different editing path. Compatibility and visibility vary by piece and finish. Some animated, transparent, or effect materials can add rendering cost when used on many pieces.
+Choose ordinary ramps, tracks, pipes, rails, shapes, bowls, tubes, bevel pieces, bumpers, tunnels, or supported glass and scenery pieces. The Materials tab supports 41 verified finishes across all eight Bend mesh options. Try **Copper** under **Metals**, **Arena white** under **Stadium, Track, and Other Finishes**, or the colored concrete finishes. The panel flags finishes that Ballest cannot render on a selected bend, including **Skatepark ramp wood** and **Dark clear coat**. Gameplay and special-rendered pieces such as checkpoints, working lights, moving machinery, decals, and hazards require a different editing path. Compatibility and visibility vary by piece and finish. Some animated, transparent, or effect materials can add rendering cost when used on many pieces.
+
+If a previously saved piece has move or scale handles far from its mesh, select that piece and click **Details → Pivot → Default** in Ballest. This resets its saved pivot while keeping the piece in place. Save the map to keep the repair.
 
 https://github.com/user-attachments/assets/f70331ba-78ec-4ce0-8a89-c2a3e89af8fe
 
 ## Build Inspector
 
-Click **Count pieces** for the map total. **Find and highlight** checks stacked pieces across the editor. Ordinary geometry can match even when its finishes differ. Other pieces must also match their saved settings and finishes. Start pads, checkpoints, and goal rings are protected, and the scan skips stacks it cannot verify.
+Click **Count pieces** for the map total. **Find and highlight** checks stacked pieces across the editor. Ordinary geometry needs matching finishes in every material slot to qualify for batch deletion. Review stacks with mixed finishes individually. The scan also checks saved settings and finishes for other pieces. Start pads, checkpoints, and goal rings are protected, and the scan skips stacks it cannot verify.
 
 Review the highlights before choosing **Delete highlighted copies**. Batch deletion removes extra geometry copies and keeps one piece per stack. Other confirmed stacks can be reviewed and removed individually. Press **Ctrl+Z** once to undo that deletion.
 
@@ -74,9 +76,11 @@ https://github.com/user-attachments/assets/330fb30e-f925-435c-9632-e435c6f9981f
 
 Select at least two pieces and click **Save selection** in **Prefabs** or **Save selection as prefab** in **Materials**. Give the prefab a name so you can find it later. Each piece keeps its current finish, so a wood ramp and a glass ramp stay distinct.
 
+Prefab tools are available on local maps. To use a prefab on a track you plan to publish, place it while editing the local track and publish through Ballest as usual.
+
 Open another local map, choose the prefab under **Saved prefabs**, and click **Place prefab**. The editor places the copies as a new group in front of the camera. You can rename a prefab or delete its saved file from the same tab.
 
-Select one complete placed group and click **Copy placed prefab** to duplicate its layout and current finishes in front of the camera. This works with groups already on a reopened map. Ballest's native **Ctrl+C** and **Ctrl+V** can reset hidden materials to the default finish.
+Select one complete placed group and click **Copy placed prefab** to duplicate its layout and current finishes in front of the camera. This works with groups already on a reopened map. For up to 100 supported pieces on the same local map, use Ballest's regular **Ctrl+C** and **Ctrl+V** to paste pieces with their Builder Kit finishes. Give the kit a moment to restore the finishes after the game places the copies.
 
 For a prefab placed or copied with the kit during the current editing session, **Deconstruct prefab** separates the group into individually editable pieces at their current positions, rotations, and scales. Each piece keeps its finish, and the saved prefab stays in the library. Deconstruction supports up to 128 pieces and checks the layout, finishes, and saved settings before committing. The move arrows follow the individual piece you select. Click **Return Deconstruct to Solid State** to regroup the latest deconstruction at its current positions.
 
@@ -100,6 +104,10 @@ Preview up to three distinct layouts when the editor geometry allows them. If th
 
 https://github.com/user-attachments/assets/312716f3-42db-4a40-9e6b-f07da63d3efd
 
+### Undo
+
+The panel shows the number of consecutive **Ctrl+Z** presses needed to reverse an extension, deconstruction, or resized snap. Ballest can show temporary copies between presses. Finish the displayed sequence before making another edit.
+
 ## Bug reports
 
 If you find any materials that are invisible when applying them, please tag me in the Ballest of Them All Discord channel @Shotflix and tell me the name of the specific material.
@@ -107,6 +115,15 @@ If you find any materials that are invisible when applying them, please tag me i
 For other bugs, tag me there with the tab you were using, the steps that reproduce the issue, and your Plugin Manager version. If the problem involves a finish, please include the editor piece you applied it to.
 
 ## Updates
+
+### 0.3.46
+
+- **Materials and native paste.** Keep Builder Kit finishes when using **Ctrl+C** and **Ctrl+V** on up to 100 supported pieces. The mixed-finish test restored both finishes after pasting 100 pieces, with exactly 100 new pieces and no leftover helpers.
+- **Curved pieces.** Apply 41 verified finishes to all eight Bend options. Testing covered every rendered material slot and confirmed that the curves kept their shape and position.
+- **Move and resize gizmos.** Fresh material replacements keep the gizmo aligned with the piece. On Koi Pond, a previously saved eye shifted 62 cm when scaled to 90% along Y. After resetting its saved pivot with **Details → Pivot → Default**, the same resize after reopening moved it 0 cm.
+- **Box Select.** Select up to 256 pieces and keep the highlights while switching tools. An oversized drag keeps the previous selection. Both 175-piece Halo characters stayed selected when switching to Prefabs and saving.
+- **Build Inspector.** Batch duplicate removal requires matching material slots. Review stacks with mixed finishes individually. Protected course pieces stay in place, and one editor Undo restores a batch deletion.
+- **Prefabs, Snap, and Extend.** Prefab actions are limited to local maps. The panel shows the full **Ctrl+Z** count for Extend Build, Deconstruct prefab, and resized snaps. Interrupted staging cleans up temporary pieces.
 
 ### 0.3.45
 

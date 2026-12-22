@@ -1675,47 +1675,11 @@ bool PlaceSnappedPieces()
     return true;
 }
 
-// Stock geometry can be staged directly. Compare every exposed material slot
-// before replacing the original. Custom finishes use the full snapshot path.
-array<string> trackPalette;
-int StageStockGeometry(uint index)
-{
-    MaterialPiece pose = StagedTrackPose(index);
-    int source = trackSources[index];
-    array<int>@ made = Editor::PlacePieces({trackPlanParts[index].path},
-        {pose.x, pose.y, pose.z, pose.pitch, pose.yaw, pose.roll, pose.sx, pose.sy, pose.sz});
-    bool ok = made.length() == 1 && made[0] >= 0 && SameTrackPose(made[0], pose);
-    for (int slot = 0; ok && slot < 32; slot++)
-    {
-        string original = Editor::GetMaterial(source, slot);
-        string staged = Editor::GetMaterial(made[0], slot);
-        if (original == staged) continue;
-        ok = false;
-        if (trackPalette.isEmpty()) trackPalette = Editor::PaletteMaterials();
-        for (uint i = 0; i < trackPalette.length(); i++)
-        {
-            int start = trackPalette[i].findFirst("|") + 1;
-            int end = trackPalette[i].findFirst("|", start);
-            if (start < 1 || end <= start) continue;
-            string path = trackPalette[i].substr(start, end - start);
-            if (path.substr(path.findLast(".") + 1) != original) continue;
-            ok = Editor::SetMaterial(made[0], path, slot) && Editor::GetMaterial(made[0], slot) == original;
-            break;
-        }
-    }
-    for (int slot = 0; ok && slot < 32; slot++)
-        ok = Editor::GetMaterial(source, slot) == Editor::GetMaterial(made[0], slot);
-    if (!ok && !made.isEmpty() && made[0] >= 0) DeleteMaterialPieces(made);
-    Editor::Select(trackSelection);
-    trackHistory = Editor::HistoryMoves();
-    return ok ? made[0] : -1;
-}
-
-string ReadTrackCopyItem(const string &in name, int id, const MaterialPiece &in source)
+string ReadTrackCopyItem(const string &in name, int id, const MaterialPiece &in source, bool &out usedTemporaryReference)
 {
     array<int>@ selected = Editor::Selection();
     bool grouped = selected.length() > 1;
-    string data = grouped ? ReadPlacedSnapshot(name, selected.length()) : ExportSingleMaterialPiece(name, id, source);
+    string data = grouped ? ReadPlacedSnapshot(name, selected.length()) : ExportSingleMaterialPiece(name, id, source, usedTemporaryReference);
     if (data == "") return "";
     string curve = source.kind == "BP_Spline_C" ? Editor::CurveData(id) : "";
     string finish = grouped ? Editor::GetMaterial(id) : "";
@@ -1755,13 +1719,15 @@ string ReadTrackCopyItem(const string &in name, int id, const MaterialPiece &in 
 
 class TrackCopyJob
 {
-    int id, phase, result = -1;
+    int id;
     string file, snapshot;
     MaterialPiece source, pose;
     array<int> copies;
+    bool usedTemporaryReference;
 }
 
 TrackCopyJob@ trackCopy;
+uint trackFitUndoSteps, extensionUndoSteps;
 
 void ClearTrackCopy()
 {
@@ -1790,7 +1756,7 @@ void BeginTrackCopy(int id, const MaterialPiece &in source, const MaterialPiece 
 bool WriteTrackCopy(TrackCopyJob@ job)
 {
     Editor::Select({job.id});
-    string item = ReadTrackCopyItem(job.file, job.id, job.source);
+    string item = ReadTrackCopyItem(job.file, job.id, job.source, job.usedTemporaryReference);
     if (item == "") return false;
     int transform = item.findFirst("{", item.findFirst("\"transform\""));
     int end = transform < 0 ? -1 : MaterialItemEnd(item, transform);
@@ -1804,55 +1770,52 @@ bool WriteTrackCopy(TrackCopyJob@ job)
     return Prefabs::Write(job.file, job.snapshot) == "";
 }
 
-bool AdvanceTrackCopy(int &out result)
+int SpawnTrackCopy(bool &out usedTemporaryReference)
 {
     TrackCopyJob@ job = trackCopy;
-    bool ok = true;
-    if (job.phase == 0) ok = WriteTrackCopy(job);
-    else if (job.phase == 1)
+    if (job is null) return -1;
+    int result = -1;
+    bool step = false;
+    if (WriteTrackCopy(job))
     {
         string reply;
         job.copies = Prefabs::Spawn(job.file, reply);
-        ok = job.copies.length() == 2;
-        if (ok && (trackApplyingFit || extensionPlacing))
-        {
-            // Move both working copies behind the camera before this frame renders.
-            Editor::Select(job.copies);
-            ok = AlignMaterialPieces({job.id}, {job.pose, job.pose}, job.copies, true);
-            job.phase++;
-        }
-    }
-    else if (job.phase == 2)
-    {
-        Editor::Select(job.copies);
-        ok = AlignMaterialPieces({job.id}, {job.pose, job.pose}, job.copies);
-    }
-    else if (job.phase == 3)
-    {
-        Editor::Select(job.copies);
-        ok = SameMaterialItemStates(job.snapshot, ReadPlacedSnapshot(job.file, 2));
-    }
-    else
-    {
-        DeleteMaterialPieces({job.copies[1]});
-        ok = Editor::PieceClass(job.copies[1]) == "" && SameTrackPose(job.copies[0], job.pose);
-        if (ok && job.source.kind == "BP_Spline_C")
-            ok = Editor::CurveData(job.copies[0]) == Editor::CurveData(job.id);
+        step = Editor::BeginUndoStep("Align copied track piece");
+        bool ok = step && job.copies.length() == 2;
         if (ok)
         {
-            job.result = job.copies[0];
-            job.copies.resize(0);
+            Editor::Select(job.copies);
+            ok = AlignMaterialPieces({job.id}, {job.pose, job.pose}, job.copies, true) &&
+                 SameMaterialItemStates(job.snapshot, ReadPlacedSnapshot(job.file, 2));
+        }
+        if (ok)
+        {
+            DeleteMaterialPieces({job.copies[1]});
+            ok = Editor::PieceClass(job.copies[1]) == "" && SameTrackPose(job.copies[0], job.pose);
+            if (ok && job.source.kind == "BP_Spline_C")
+                ok = Editor::CurveData(job.copies[0]) == Editor::CurveData(job.id);
+            if (ok)
+            {
+                result = job.copies[0];
+                job.copies.resize(0);
+            }
         }
     }
-    job.phase++;
-    if (!ok || job.result >= 0) ClearTrackCopy();
+    usedTemporaryReference = job.usedTemporaryReference;
+    ClearTrackCopy();
+    if (step) Editor::EndUndoStep();
     if (!SamePieceSelection(trackSelection, Editor::Selection())) Editor::Select(trackSelection);
-    trackHistory = Editor::HistoryMoves();
-    if (trackCopy !is null) return false;
-    result = job.result;
-    return true;
+    return result;
 }
 
+uint TrackCopyUndoSteps(bool usedTemporaryReference, uint earlierSteps)
+{
+    // A native spawn, alignment and cleanup create three entries on the
+    // supported editor. A newly placed export reference adds two entries
+    // before the spawn. The first reference has already canceled itself
+    // out by the time the last copied piece has been undone.
+    return 3 + (usedTemporaryReference && earlierSteps > 0 ? 2 : 0);
+}
 
 void UpdateTrackFit()
 {
@@ -1870,10 +1833,10 @@ void UpdateTrackFit()
             trackFitIndex++;
             continue;
         }
-        if (trackCopy is null) BeginTrackCopy(trackSources[i], trackBefore[i], StagedTrackPose(i));
-        int copy;
-        if (!AdvanceTrackCopy(copy)) return;
-        trackFitted[i] = copy >= 0 ? copy : StageStockGeometry(i);
+        BeginTrackCopy(trackSources[i], trackBefore[i], StagedTrackPose(i));
+        bool usedTemporaryReference;
+        trackFitted[i] = SpawnTrackCopy(usedTemporaryReference);
+        trackHistory = Editor::HistoryMoves();
         trackFitIndex++;
         if (trackFitted[i] < 0)
         {
@@ -1881,6 +1844,7 @@ void UpdateTrackFit()
             Editor::Select(trackSelection);
             TrackToolMessage("Ballest could not preserve a resized piece. The originals were kept.");
         }
+        else trackFitUndoSteps += TrackCopyUndoSteps(usedTemporaryReference, trackFitUndoSteps);
         return;
     }
     array<int> replaced, finalSelection;
@@ -1927,14 +1891,17 @@ void UpdateTrackFit()
     ClearTrackPlan();
     trackAnchorPinned = false;
     Editor::Select(finalSelection);
+    string result = mode == 3 ? "Fitted the pipe bank to the outer curve edge." :
+                    mode == 2 ? "Rotated the connection." : "Snapped " + count + " piece(s).";
     TrackToolMessage(!complete ? "Ballest could not remove every original. Check the selection before editing further." :
-                     mode == 3 ? "Fitted the pipe bank to the outer curve edge." : mode == 2 ? "Rotated the connection." : "Snapped " + count + " piece(s).");
+                     result + BuilderUndoHint(trackFitUndoSteps + 2));
 }
 
 void BeginExtensionPlacement()
 {
     extensionPlacing = true;
     extensionPlaceIndex = 0;
+    extensionUndoSteps = 0;
     extensionPlaced.resize(0);
     TrackToolMessage("Placing the extension...");
 }
@@ -1957,15 +1924,13 @@ bool PlaceExtensionSection()
     uint start = extensionPlaceIndex;
     int source = trackPlanParts[start].extensionSource;
     if (source < 0) return false;
-    if (trackCopy is null)
-    {
-        MaterialPiece sourcePose;
-        if (!ReadPiecePose(source, sourcePose)) return false;
-        BeginTrackCopy(source, sourcePose, trackAfter[start]);
-    }
-    int id;
-    if (!AdvanceTrackCopy(id)) return true;
+    MaterialPiece sourcePose;
+    if (!ReadPiecePose(source, sourcePose)) return false;
+    BeginTrackCopy(source, sourcePose, trackAfter[start]);
+    bool usedTemporaryReference;
+    int id = SpawnTrackCopy(usedTemporaryReference);
     if (id < 0) return false;
+    extensionUndoSteps += TrackCopyUndoSteps(usedTemporaryReference, extensionUndoSteps);
     extensionPlaced.insertLast(id);
     extensionPlaceIndex++;
     return trackPlanParts[start].curveData == "" || Editor::CurveData(id) == trackPlanParts[start].curveData;
@@ -1974,8 +1939,7 @@ bool PlaceExtensionSection()
 void UpdateExtensionPlacement()
 {
     if (extendCancel.Clicked() || !TrackPlanStillCurrent() ||
-        Editor::Pieces().length() != trackClearancePieceCount + extensionPlaced.length() +
-                                    (trackCopy is null ? 0 : trackCopy.copies.length()))
+        Editor::Pieces().length() != trackClearancePieceCount + extensionPlaced.length())
     {
         ClearTrackPlan();
         TrackToolMessage("Extension canceled. The original route was kept.");
@@ -2000,7 +1964,7 @@ void UpdateExtensionPlacement()
     extensionPlacing = false;
     ClearTrackPlan();
     extendRemove.visible = true;
-    TrackToolMessage("Placed " + trackBatch.length() + " extension piece(s).");
+    TrackToolMessage("Placed " + trackBatch.length() + " extension piece(s)." + BuilderUndoHint(extensionUndoSteps));
 }
 
 void RemoveTrackBatch()
@@ -2052,6 +2016,7 @@ void CommitTrackPlan()
         }
         trackApplyingFit = true;
         trackFitIndex = 0;
+        trackFitUndoSteps = 0;
         trackFitted = array<int>(trackSources.length(), -1);
         TrackToolMessage("Aligning and resizing the selected pieces...");
         return;
@@ -2071,6 +2036,13 @@ void CommitTrackPlan()
         return;
     }
     trackAnchorPinned = false;
+    // Re-grab the edited pieces so the gizmo uses their new transform.
+    array<int>@ selection = Editor::Selection();
+    if (!selection.isEmpty())
+    {
+        Editor::Select({});
+        Editor::Select(selection);
+    }
     TrackToolMessage(mode == 3 ? "Fitted the pipe bank to the outer curve edge." :
                      mode == 2 ? "Rotated the connection." : "Snapped " + count + " piece(s).");
 }

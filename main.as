@@ -144,9 +144,10 @@ void Update(float dt)
         ResetMaterialPage();
         ResetPrefabPage();
         placedMaterialPrefabs.resize(0);
+        if (looseReplacementActive) InterruptMaterialReplacement();
         ResetLooseReplacement();
         ClearMaterialReplacementHistory();
-        if (editing && currentPage == prefabPage) RefreshMaterialPrefabs();
+        if (CanChangeMaterials(editing) && currentPage == prefabPage) RefreshMaterialPrefabs();
     }
     if ((editing || onTrack) && !Plugins::ManagerShown() && !Editor::Typing() &&
         !Input::Down(Input::Key(16)) && !Input::Down(Input::Key(17)) && !Input::Down(Input::Key(18)) &&
@@ -165,10 +166,17 @@ void Update(float dt)
         if (kit.visible != kitOpen) kit.visible = kitOpen;
         if (minimizedKit.visible) minimizedKit.visible = false;
     }
+    if (CanChangeMaterials(editing)) CleanInterruptedMaterialReplacement();
+    ObserveNativeMaterialPaste(editing);
     if (looseReplacementActive)
     {
-        if (CanChangeMaterials(editing)) UpdateLooseReplacement();
-        return;
+        if (!CanChangeMaterials(editing))
+            InterruptMaterialReplacement();
+        else
+        {
+            UpdateLooseReplacement();
+            return;
+        }
     }
     if (boxSelectActive)
     {

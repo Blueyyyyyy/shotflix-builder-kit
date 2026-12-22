@@ -45,7 +45,7 @@ const string materialPrefabPrefix = "ShotFlix_Material_";
 const string temporaryMaterialPrefix = "ShotFlix_BuilderKit_Tmp_";
 UI::Dropdown@ materialPrefabList;
 UI::TextInput@ materialPrefabName, selectionPrefabName;
-UI::Text@ materialPrefabInfo, materialPrefabStatus;
+UI::Text@ materialPrefabInfo, materialPrefabStatus, prefabLocalOnly, prefabLibraryTitle;
 UI::Button@ beginSelectionSave, confirmSelectionSave, cancelSelectionSave;
 UI::Button@ placeMaterialPrefab, renameMaterialPrefab, deleteMaterialPrefab;
 UI::Button@ confirmMaterialPrefabDelete, cancelMaterialPrefabDelete;
@@ -61,6 +61,8 @@ bool namingSelectionPrefab;
 
 void BuildPrefabPage()
 {
+    @prefabLocalOnly = KitText("Prefabs are available on local maps only.");
+    prefabLocalOnly.visible = false;
     @beginSelectionSave = kit.AddButton("Save selection");
     beginSelectionSave.SetTooltip("Save two or more selected pieces with their current finishes.");
     kit.NewRow();
@@ -70,7 +72,7 @@ void BuildPrefabPage()
     @confirmSelectionSave = kit.AddButton("Save prefab");
     @cancelSelectionSave = kit.AddButton("Cancel save");
     kit.NewRow();
-    KitText("Saved prefabs", 18);
+    @prefabLibraryTitle = KitText("Saved prefabs", 18);
     @materialPrefabList = kit.AddDropdown(458);
     kit.NewRow();
     @materialPrefabInfo = KitText("");
@@ -359,6 +361,24 @@ void RenameSavedMaterialPrefab(const string &in oldFile, const string &in label)
 
 void UpdatePrefabPage(bool editing)
 {
+    bool local = CanChangeMaterials(editing);
+    prefabLocalOnly.visible = editing && !local;
+    prefabLibraryTitle.visible = local;
+    materialPrefabList.visible = local;
+    materialPrefabInfo.visible = local;
+    materialPrefabStatus.visible = local;
+    if (!local)
+    {
+        ResetPrefabPage();
+        placeMaterialPrefab.visible = false;
+        materialPrefabName.visible = false;
+        renameMaterialPrefab.visible = false;
+        deleteMaterialPrefab.visible = false;
+        confirmMaterialPrefabDelete.visible = false;
+        cancelMaterialPrefabDelete.visible = false;
+        beginSelectionSave.visible = false;
+        return;
+    }
     if (materialPrefabList.Changed())
     {
         pendingMaterialPrefabDelete = "";

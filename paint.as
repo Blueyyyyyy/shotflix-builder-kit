@@ -291,6 +291,68 @@ int EndPrefabString(const string &in source, int start)
     return -1;
 }
 
+// These materials rendered in every slot of the installed Bend meshes.
+const array<string> curveFinishPaths = {
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Aluminum.MI_Env_Aluminum",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Copper.MI_Env_Copper",
+    "/Game/Art/MI_Pipes.MI_Pipes",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Iron.MI_Env_Iron",
+    "/Game/Art/Materials/Environment/Materials/Instances_AJ/MI_Env_Yellow_Concrete.MI_Env_Yellow_Concrete",
+    "/Game/Art/Materials/Environment/Materials/Instances_AJ/MI_Env_Wine_Concrete.MI_Env_Wine_Concrete",
+    "/Game/Art/Materials/Environment/Materials/Instances_AJ/MI_Env_SkyBlue_Concrete.MI_Env_SkyBlue_Concrete",
+    "/Game/Art/Materials/Environment/Materials/Instances_AJ/MI_Env_Purple_Concrete.MI_Env_Purple_Concrete",
+    "/Game/Art/Materials/Environment/Materials/Instances_AJ/MI_Env_Orange_Concrete.MI_Env_Orange_Concrete",
+    "/Game/Art/Materials/Environment/Materials/Instances_AJ/MI_Env_Lime_Concrete.MI_Env_Lime_Concrete",
+    "/Game/Art/Materials/Environment/Materials/Instances_AJ/MI_Env_Dark_Concrete.MI_Env_Dark_Concrete",
+    "/Game/Art/Stadium/Arena/MI_Env_Concrete.MI_Env_Concrete",
+    "/Game/Art/Materials/Masters/MI_Concrete.MI_Concrete",
+    "/Game/Art/Materials/Environment/Materials/Instances_AJ/MI_Env_Blue_Concrete.MI_Env_Blue_Concrete",
+    "/Game/Art/Materials/Environment/Materials/Instances_AJ/MI_Env_Red_Concrete.MI_Env_Red_Concrete",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Emissive_Purple.MI_Env_Emissive_Purple",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Emissive_Dark.MI_Env_Emissive_Dark",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Emissive_Blue.MI_Env_Emissive_Blue",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Emissive_Yellow.MI_Env_Emissive_Yellow",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Emissive_White.MI_Env_Emissive_White",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Emissive_SkyBlue.MI_Env_Emissive_SkyBlue",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Emissive_Red.MI_Env_Emissive_Red",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Emissive_Orange.MI_Env_Emissive_Orange",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Emissive_Lime.MI_Env_Emissive_Lime",
+    "/Game/Art/Stadium/Arena/MI_ArenaWhite.MI_ArenaWhite",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Glossy_Red.MI_Env_Glossy_Red",
+    "/Game/Art/Stadium/Arena/MI_ArenaYellow.MI_ArenaYellow",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_Blue_Tiles.MI_Env_Blue_Tiles",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_SkyBlue_Tiles.MI_Env_SkyBlue_Tiles",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Rough_SkyBlue.MI_Env_Rough_SkyBlue",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Rough_Purple.MI_Env_Rough_Purple",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Rough_Lime.MI_Env_Rough_Lime",
+    "/Game/Art/Materials/Environment/Materials/Instances/MI_Env_Rough_Blue.MI_Env_Rough_Blue",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_Red_Tiles.MI_Env_Red_Tiles",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_Purple_Tiles.MI_Env_Purple_Tiles",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_Orange_Tiles.MI_Env_Orange_Tiles",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_Lime_Tiles.MI_Env_Lime_Tiles",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_Dark_Tiles.MI_Env_Dark_Tiles",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_Yellow_Tiles.MI_Env_Yellow_Tiles",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_Wine_Tiles.MI_Env_Wine_Tiles",
+    "/Game/Art/Materials/Environment/Materials/Instances_2/MI_Env_White_Tiles.MI_Env_White_Tiles"
+};
+
+bool CurveFinishSupported(const string &in finish)
+{
+    return curveFinishPaths.find(finish) >= 0;
+}
+
+int CurveFinishSlotCount(const string &in mesh)
+{
+    string name = mesh.substr(mesh.findLast(".") + 1);
+    if (name == "SM_SplineBevelTrack") return 4;
+    if (name == "SM_SplineTrack") return 2;
+    if (name == "SM_SplineEquilateralWedge" || name == "SM_SplineWedge" ||
+        name == "SM_SplinePipe" || name == "SM_SplineQuarterPipe" ||
+        name == "SM_SplineLite_SM_GlossyRed_Half_TubeLong_Straight" ||
+        name == "SM_SplineLite_SM_GlossyRed_Tube_Straight") return 1;
+    return 0;
+}
+
 string PaintPrefabCurves(const string &in source, const string &in finish, int &out slots)
 {
     int copied = 0;
@@ -307,9 +369,10 @@ string PaintPrefabCurves(const string &in source, const string &in finish, int &
         int bent = curve.findFirst("\"bent\"");
         int opening = bent < 0 ? -1 : curve.findFirst("{", bent);
         int closing = opening < 0 ? -1 : MaterialItemEnd(curve, opening);
-        if (end < 0 || closing < 0 || Json::String(curve, "bent.mesh") == "") return "";
+        int requiredSlots = CurveFinishSlotCount(Json::String(curve, "bent.mesh"));
+        if (end < 0 || closing < 0 || requiredSlots == 0 || !CurveFinishSupported(finish)) return "";
         int count = Json::Count(curve, "bent.look.m");
-        if (count < 1) count = 1;
+        if (count < requiredSlots) count = requiredSlots;
         string values = "[";
         for (int j = 0; j < count; j++) values += (j == 0 ? "" : ",") + Json::Quote(finish);
         values += "]";
@@ -413,7 +476,24 @@ bool ApplyMaterialFinish(bool editing, const array<int> &in selection)
         materialStatus.text = "This UI material cannot be applied to editor pieces.";
         return false;
     }
-    return BeginLooseReplacement(selection, SelectedFinishPath(), SelectedFinishName());
+    string finish = SelectedFinishPath();
+    for (uint i = 0; i < selection.length(); i++)
+    {
+        int id = selection[i];
+        if (Editor::PieceClass(id) != "BP_Spline_C") continue;
+        string mesh = Json::String(Editor::CurveData(id), "bent.mesh");
+        if (CurveFinishSlotCount(mesh) == 0)
+        {
+            materialStatus.text = "This curve does not have a supported bend mesh.";
+            return false;
+        }
+        if (!CurveFinishSupported(finish))
+        {
+            materialStatus.text = "This finish does not render on bent pieces. Try Arena white under Stadium, Track, and Other Finishes.";
+            return false;
+        }
+    }
+    return BeginLooseReplacement(selection, finish, SelectedFinishName());
 }
 bool SaveMaterialPrefab(bool editing, bool place, const string &in label)
 {

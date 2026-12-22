@@ -1,5 +1,5 @@
 UI::Text@ inspectorStatus, inspectorStackDetail;
-UI::Dropdown@ inspectorStackList;
+UI::Dropdown@ inspectorStackList, inspectorKeeperList;
 UI::Button@ countPieces, scanPieces, clearMarks, removeDuplicates, reviewRemoval, confirmRemoval, confirmReviewedRemoval, cancelRemoval;
 array<int> outlined;
 array<int>@ scanList;
@@ -22,7 +22,7 @@ class InspectorStack
 {
     array<InspectorPiece@> pieces;
     int cellX, cellY, cellZ, next = -1;
-    bool review;
+    bool review, mixedFinishes;
 }
 
 array<InspectorStack@> scannedStacks, inspectorResults;
@@ -112,8 +112,25 @@ void AddInspectorPiece(InspectorPiece@ piece)
     scannedStacks.insertLast(stack);
 }
 
+// Covers the editor's exposed slots, including gaps between assigned slots.
+const int inspectorMaterialSlots = 64;
+
+bool SameInspectorFinishes(InspectorStack@ stack)
+{
+    for (int slot = 0; slot < inspectorMaterialSlots; slot++)
+    {
+        string finish = Editor::GetMaterial(stack.pieces[0].id, slot);
+        if (slot == inspectorMaterialSlots - 1 && finish != "") return false;
+        for (uint i = 1; i < stack.pieces.length(); i++)
+            if (finish != Editor::GetMaterial(stack.pieces[i].id, slot)) return false;
+    }
+    return true;
+}
+
 bool MatchingEditorPieceData(InspectorStack@ stack)
 {
+    // Exporting and restoring a selection are synchronous editor operations.
+    if (stack.pieces.length() > 32) return false;
     array<int> ids;
     for (uint i = 0; i < stack.pieces.length(); i++) ids.insertLast(stack.pieces[i].id);
     array<int>@ prior = Editor::Selection();
@@ -167,6 +184,7 @@ void UpdateInspectorControls()
     bool hasResults = !scanActive && !inspectorResults.isEmpty();
     inspectorStackList.visible = hasResults;
     inspectorStackDetail.visible = hasResults && chosen >= 0;
+    inspectorKeeperList.visible = hasResults && chosen >= 0 && inspectorResults[chosen].mixedFinishes && !confirming;
     removeDuplicates.visible = hasResults && !confirming && geometryCopies != 0;
     reviewRemoval.visible = hasResults && !confirming && chosen >= 0 && inspectorResults[chosen].review;
     confirmRemoval.visible = pendingRemoval == -1;
@@ -178,7 +196,8 @@ void UpdateInspectorControls()
         inspectorStackDetail.text = InspectorAssetName(stack.pieces[0].kind) + " (" + stack.pieces[0].kind + ")\n" +
             InspectorStackLocation(stack.pieces[0]) + "\n" + (stack.pieces.length() - 1) +
             (stack.pieces.length() == 2 ? " extra copy." : " extra copies.") +
-            (stack.review ? " Requires individual review." : " Included in geometry cleanup.");
+            (stack.mixedFinishes ? " Finishes differ. Choose which piece to keep." :
+             stack.review ? " Requires individual review." : " Included in geometry cleanup.");
     }
 }
 
@@ -194,8 +213,10 @@ void BuildInspectorPage()
     inspectorStackList.AddOption("Choose a stack to review");
     kit.NewRow();
     @inspectorStackDetail = KitText("");
+    @inspectorKeeperList = kit.AddDropdown(458);
+    kit.NewRow();
     @removeDuplicates = kit.AddButton("Delete highlighted copies");
-    removeDuplicates.SetTooltip("Delete geometry duplicates. Gameplay and special stacks need individual review.");
+    removeDuplicates.SetTooltip("Delete geometry duplicates with matching finishes. Review other stacks individually.");
     @reviewRemoval = kit.AddButton("Delete reviewed stack");
     kit.NewRow();
     @confirmRemoval = kit.AddButton("Confirm delete");
@@ -272,13 +293,17 @@ void DeleteInspectorCopies(int choice)
             inspectorStatus.text = "The pieces changed. Scan again before deleting.";
             return;
         }
-        if (stack.review && !MatchingEditorPieceData(stack))
+        if ((!stack.review && !SameInspectorFinishes(stack)) ||
+            (stack.review && !stack.mixedFinishes && !MatchingEditorPieceData(stack)))
         {
             ResetInspector();
             inspectorStatus.text = "The stack's settings changed or could not be checked. Scan again before deleting.";
             return;
         }
-        for (uint j = 1; j < stack.pieces.length(); j++) targets.insertLast(stack.pieces[j].id);
+        int keeper = stack.mixedFinishes ? inspectorKeeperList.selected - 1 : 0;
+        if (keeper < 0 || uint(keeper) >= stack.pieces.length()) return;
+        for (uint j = 0; j < stack.pieces.length(); j++)
+            if (int(j) != keeper) targets.insertLast(stack.pieces[j].id);
     }
     if (targets.isEmpty()) return;
     array<string> noClasses;
@@ -335,14 +360,18 @@ void ContinueInspectorScan()
     {
         InspectorStack@ stack = scannedStacks[checkIndex++];
         if (stack.pieces.length() < 2) continue;
-        stack.review = !IsInspectorGeometry(stack.pieces[0].kind);
-        if (stack.review && (Together::NetMode() != "standalone" || !MatchingEditorPieceData(stack)))
-        {
+        bool geometry = IsInspectorGeometry(stack.pieces[0].kind);
+        stack.mixedFinishes = geometry && !SameInspectorFinishes(stack);
+        stack.review = !geometry || stack.mixedFinishes;
+        if (!geometry && (Together::NetMode() != "standalone" || !MatchingEditorPieceData(stack)))
             unverifiedGroups++;
-            continue;
+        else
+        {
+            inspectorResults.insertLast(stack);
+            flaggedCopies += stack.pieces.length() - 1;
         }
-        inspectorResults.insertLast(stack);
-        flaggedCopies += stack.pieces.length() - 1;
+        // Host export is synchronous. Let the editor render between special stacks.
+        if (!geometry) return;
     }
     if (checkIndex < scannedStacks.length()) return;
 
@@ -416,6 +445,24 @@ void UpdateInspector(bool editing)
     {
         if (pendingRemoval != -2) inspectorStatus.text = "Selection changed. Deletion canceled.";
         pendingRemoval = -2;
+        inspectorKeeperList.ClearOptions();
+        inspectorKeeperList.AddOption("Choose a piece to keep");
+        int chosen = SelectedInspectorStack();
+        if (chosen >= 0 && inspectorResults[chosen].mixedFinishes)
+        {
+            InspectorStack@ stack = inspectorResults[chosen];
+            for (uint i = 0; i < stack.pieces.length(); i++)
+            {
+                string label = "" + (i + 1) + ".";
+                for (int slot = 0; slot < inspectorMaterialSlots; slot++)
+                {
+                    string finish = Editor::GetMaterial(stack.pieces[i].id, slot);
+                    if (finish != "") label += " " + finish;
+                }
+                inspectorKeeperList.AddOption(label);
+            }
+        }
+        inspectorKeeperList.selected = 0;
         UpdateInspectorControls();
     }
     if (cancel && pendingRemoval != -2)
@@ -440,8 +487,13 @@ void UpdateInspector(bool editing)
         int chosen = SelectedInspectorStack();
         if (chosen >= 0)
         {
-            pendingRemoval = chosen;
             InspectorStack@ stack = inspectorResults[chosen];
+            if (stack.mixedFinishes && inspectorKeeperList.selected < 1)
+            {
+                inspectorStatus.text = "Choose which piece to keep before confirming deletion.";
+                return;
+            }
+            pendingRemoval = chosen;
             inspectorStatus.text = "Confirm deletion of the extra copies in this " +
                 InspectorAssetName(stack.pieces[0].kind) + " stack. This may change how the track plays.";
             UpdateInspectorControls();
