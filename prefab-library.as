@@ -418,7 +418,7 @@ void UpdatePrefabPage(bool editing)
     }
     if (deconstructMaterialPrefab.visible && deconstructMaterialPrefab.Clicked())
     {
-        BeginLooseReplacement(selection, "", "");
+        if (BeginLooseReplacement(selection, "", "")) deconstructMaterialPrefab.visible = false;
         return;
     }
     if (editing && beginSelectionSave.Clicked())

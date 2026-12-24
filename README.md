@@ -116,6 +116,12 @@ For other bugs, tag me there with the tab you were using, the steps that reprodu
 
 ## Updates
 
+### 0.3.50
+
+- **Box Select.** Large maps prepare their piece list when the tool opens. Dragging measures candidates in small batches and reuses projected positions while the camera stays still.
+- **Prefab deconstruction.** Shows progress while separating and checking pieces. The final check verifies the original and replacement IDs without sorting the entire map.
+- **Materials and native paste.** Repainting a placed prefab, restoring finishes, and preserving finishes on paste use the map's piece list without a full-map sort. Repainting reuses the same check for its undo state.
+
 ### 0.3.46
 
 - **Materials and native paste.** Keep Builder Kit finishes when using **Ctrl+C** and **Ctrl+V** on up to 100 supported pieces. The mixed-finish test restored both finishes after pasting 100 pieces, with exactly 100 new pieces and no leftover helpers.

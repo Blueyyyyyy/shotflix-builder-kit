@@ -7,7 +7,8 @@ class MaterialPiece
 }
 
 array<int> undoMaterialPieces;
-array<int> undoMaterialKnownPieces;
+const uint materialPieceIdBuckets = 256;
+array<array<int>> undoMaterialKnownPieces;
 array<MaterialPiece> undoMaterialPoses;
 string undoMaterialOriginal, undoMaterialBefore;
 int undoMaterialMap, undoMaterialHistory;
@@ -21,6 +22,7 @@ array<int> looseOriginals, looseCopies, looseExpectedSelection;
 array<MaterialPiece> loosePoses, looseCopyPoses;
 uint looseValidationIndex;
 bool looseCommitted, stagingDeconstruct, looseDeconstructVerified;
+array<int>@ looseRemainingPieces;
 double looseStageDX, looseStageDY, looseStageDZ;
 string deconstructGroupName;
 array<string> looseBefore, looseAfter;
@@ -410,30 +412,30 @@ void ClearMaterialReplacementHistory()
 
 void RememberMaterialPieceIds(const array<int> &in pieces)
 {
-    undoMaterialKnownPieces = pieces;
-    undoMaterialKnownPieces.sortAsc();
+    undoMaterialKnownPieces.resize(0);
+    undoMaterialKnownPieces.resize(materialPieceIdBuckets);
+    for (uint i = 0; i < pieces.length(); i++)
+    {
+        int id = pieces[i];
+        undoMaterialKnownPieces[uint(id) % materialPieceIdBuckets].insertLast(id);
+    }
 }
 
 bool WasKnownMaterialPiece(int id)
 {
-    uint lower = 0, upper = undoMaterialKnownPieces.length();
-    while (lower < upper)
-    {
-        uint middle = lower + (upper - lower) / 2;
-        if (undoMaterialKnownPieces[middle] < id) lower = middle + 1;
-        else upper = middle;
-    }
-    return lower < undoMaterialKnownPieces.length() && undoMaterialKnownPieces[lower] == id;
+    if (undoMaterialKnownPieces.isEmpty()) return false;
+    return undoMaterialKnownPieces[uint(id) % materialPieceIdBuckets].find(id) >= 0;
 }
 
-void TrackMaterialReplacement(const array<int> &in pieces, const array<MaterialPiece> &in poses)
+void TrackMaterialReplacement(const array<int> &in pieces, const array<MaterialPiece> &in poses,
+                              const array<int> &in live)
 {
     undoMaterialPoses = poses;
     undoMaterialMap = Host::MapNumber();
     undoMaterialHistory = Editor::HistoryMoves();
     undoMaterialPieces = pieces;
     undoMaterialAvailable = true;
-    RememberMaterialPieceIds(Editor::Pieces());
+    RememberMaterialPieceIds(live);
     nextUndoAvailabilityCheck = 0;
 }
 
@@ -558,6 +560,7 @@ void ResetLooseReplacement()
     looseCopyPoses.resize(0);
     looseValidationIndex = 0;
     looseCommitted = false;
+    @looseRemainingPieces = null;
     stagingDeconstruct = false;
     looseDeconstructVerified = false;
     looseStage = 0;
@@ -661,7 +664,8 @@ bool BeginLooseReplacement(const array<int> &in selection, const string &in fini
     looseReplacementMap = Host::MapNumber();
     looseStartHistory = Editor::HistoryMoves();
     looseExpectedSelection = Editor::Selection();
-    LooseReplacementStatus("Preparing " + selection.length() + " pieces...");
+    LooseReplacementStatus(stagingDeconstruct ? "Separating " + selection.length() + " pieces..." :
+                           "Preparing " + selection.length() + " pieces...");
     return true;
 }
 
@@ -747,6 +751,7 @@ void AbortLooseReplacement(const array<int> &in selection, const string &in mess
     Editor::Select(selection);
     ResetLooseReplacement();
     LooseReplacementStatus(message);
+    Log::Info(message);
 }
 
 bool CaptureLooseGroup(uint first, uint count)
@@ -1008,11 +1013,14 @@ void UpdateLooseReplacement()
                 visible = looseOriginals.length() <= confirmFinishAbove ? looseOriginals : loosePendingOriginals;
             if (!SamePieceSelection(visible, Editor::Selection())) Editor::Select(visible);
             looseExpectedSelection = Editor::Selection();
+            if (stagingDeconstruct && looseCopies.length() % 8 == 0)
+                LooseReplacementStatus("Separated " + looseCopies.length() + " of " + looseOriginals.length() + " pieces...");
         }
         return;
     }
     if (stagingDeconstruct && !looseDeconstructVerified)
     {
+        LooseReplacementStatus("Checking the separated pieces...");
         looseDeconstructVerified = VerifyLooseDeconstruction();
         if (!looseDeconstructVerified)
             AbortLooseReplacement(looseOriginals, "Could not verify the deconstructed prefab. The original group remains.");
@@ -1061,14 +1069,20 @@ void UpdateLooseReplacement()
         DeleteMaterialPieces(looseOriginals);
         if (step) Editor::EndUndoStep();
         looseCommitted = true;
+        return;
+    }
+    if (looseRemainingPieces is null)
+    {
+        @looseRemainingPieces = Editor::Pieces();
+        return;
     }
     array<int> finished = looseCopies;
     Editor::Select(finished);
-    array<int>@ remaining = Editor::Pieces();
-    remaining.sortAsc();
+    // Only the original and replacement IDs matter here. Sorting every
+    // map ID uses the host's quadratic primitive-array sort.
     bool committed = true;
     for (uint i = 0; i < looseOriginals.length() && committed; i++)
-        committed = !ContainsBoxPiece(remaining, looseOriginals[i]) && ContainsBoxPiece(remaining, finished[i]);
+        committed = looseRemainingPieces.find(looseOriginals[i]) < 0 && looseRemainingPieces.find(finished[i]) >= 0;
     bool restoredOriginals = looseUndoMode == 1;
     for (uint i = 0; i < looseAfter.length() && restoredOriginals; i++)
         restoredOriginals = SameMaterialItemStates(looseUndoOriginal[i], looseAfter[i]);
@@ -1101,15 +1115,14 @@ void UpdateLooseReplacement()
         looseUndoGroupSizes = looseGroupSizes;
         undoMaterialOriginal = looseUndoOriginal[0];
         undoMaterialBefore = looseUndoBefore[0];
-        TrackMaterialReplacement(finished, looseCopyPoses);
+        TrackMaterialReplacement(finished, looseCopyPoses, looseRemainingPieces);
     }
     if (!committed) message = "The replacement was incomplete. Use the editor's undo history to revert.";
     else if (looseUndoMode == 2) message = "Restored the original finishes.";
     else if (looseUndoMode == 1) message = "Undid the last material replacement.";
     else if (looseNativePaste)
     {
-        nativeCopyKnownPieces = Editor::Pieces();
-        nativeCopyKnownPieces.sortAsc();
+        nativeCopyKnownPieces = looseRemainingPieces;
         message = "Restored copied finishes on " + finished.length() + " pieces.";
     }
     else if (stagingDeconstruct)

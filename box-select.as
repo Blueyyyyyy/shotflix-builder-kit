@@ -9,7 +9,7 @@ UI::Rect@ boxSelectFrame;
 int boxSelectPage;
 const int freePieceBox = 0, snapPieceBox = 1, extendPieceBox = 2;
 int pieceBoxMode;
-bool boxSelectActive, boxSelectReady, boxSelectDragging, boxSelectScanning;
+bool boxSelectActive, boxSelectReady, boxSelectStarting, boxSelectDragging, boxSelectScanning;
 float boxSelectStartX, boxSelectStartY, boxSelectLeft, boxSelectTop, boxSelectRight, boxSelectBottom;
 double boxSelectSampleX, boxSelectSampleY, boxSelectSampleZ;
 double boxSelectViewDX, boxSelectViewDY, boxSelectViewDZ;
@@ -19,6 +19,17 @@ array<int> boxSelectExpanded, boxSelectRejected, boxSelectMixed;
 array<bool> boxSelectPreview;
 uint boxSelectScanIndex, boxPreviewIndex, boxPreviewRemaining, boxPreviewCount;
 array<BoxPieceBounds@> boxSelectBounds;
+class BoxPieceCenter
+{
+    float x, y;
+    bool measured, projected, curve;
+}
+array<BoxPieceCenter> boxSelectCenters;
+double boxSelectCameraX, boxSelectCameraY, boxSelectCameraZ;
+double boxSelectCameraDX, boxSelectCameraDY, boxSelectCameraDZ;
+bool boxSelectCameraKnown;
+bool boxSelectLoading;
+array<int>@ boxSelectAvailablePieces;
 bool boxSelectTouching;
 float boxSelectEndX, boxSelectEndY;
 // The editor selects synchronously. Bound how much work one drag can ask it to do.
@@ -170,7 +181,9 @@ bool StartPieceBox(int mode, bool directDrag = false)
                             mode == extendPieceBox && extendSkipRoom.checked;
     boxSelectStatus.text = "";
     boxSelectOverlay.SetRect(0, 0, width, height);
-    boxSelectOverlayText.text = "Drag to select. Right-click to cancel.";
+    boxSelectOverlayText.text = "Preparing pieces for Box Select...";
+    boxSelectLoading = true;
+    @boxSelectAvailablePieces = null;
     boxSelectPrevious = Editor::Selection();
     if (mode == freePieceBox && boxSelectOperation.selected != 0 && boxSelectPrevious.length() > boxSelectLimit)
     {
@@ -221,6 +234,9 @@ void EndBoxSelect(const string &in status, bool keepSelection = false)
     ClearBoxSelectPreview();
     boxSelectActive = false;
     boxSelectReady = false;
+    boxSelectStarting = false;
+    boxSelectLoading = false;
+    @boxSelectAvailablePieces = null;
     boxSelectDragging = false;
     boxSelectScanning = false;
     boxSelectFrame.visible = false;
@@ -229,6 +245,8 @@ void EndBoxSelect(const string &in status, bool keepSelection = false)
     boxSelectPreviousSorted.resize(0);
     boxSelectPieces.resize(0);
     boxSelectBounds.resize(0);
+    boxSelectCenters.resize(0);
+    boxSelectCameraKnown = false;
     boxSelectMatches.resize(0);
     boxSelectExpanded.resize(0);
     boxSelectRejected.resize(0);
@@ -316,11 +334,50 @@ bool PassesBoxSelectFilters(int id)
     return mode == 5 ? !sameFinish : sameFinish;
 }
 
+void RefreshBoxProjectionCamera()
+{
+    double x, y, z, dx, dy, dz;
+    if (!ReadBoxViewRay(x, y, z, dx, dy, dz)) return;
+    if (boxSelectCameraKnown && Math::abs(x - boxSelectCameraX) < .25 &&
+        Math::abs(y - boxSelectCameraY) < .25 && Math::abs(z - boxSelectCameraZ) < .25 &&
+        Math::abs(dx - boxSelectCameraDX) < .00005 && Math::abs(dy - boxSelectCameraDY) < .00005 &&
+        Math::abs(dz - boxSelectCameraDZ) < .00005) return;
+    if (boxSelectCameraKnown)
+    {
+        boxSelectCenters.resize(0);
+        boxSelectCenters.resize(boxSelectPieces.length());
+        boxSelectBounds.resize(0);
+        boxSelectBounds.resize(boxSelectPieces.length());
+        boxPreviewIndex = 0;
+        boxPreviewRemaining = boxSelectPieces.length();
+    }
+    boxSelectCameraX = x;
+    boxSelectCameraY = y;
+    boxSelectCameraZ = z;
+    boxSelectCameraDX = dx;
+    boxSelectCameraDY = dy;
+    boxSelectCameraDZ = dz;
+    boxSelectCameraKnown = true;
+}
+
 bool IsInBoxSelect(uint index)
 {
     int id = boxSelectPieces[index];
     bool visibleOnly = (pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0);
-    bool useBounds = boxSelectTouching || visibleOnly || Editor::PieceClass(id) == "BP_Spline_C";
+    BoxPieceCenter@ center = boxSelectCenters[index];
+    if (!center.measured)
+    {
+        center.curve = Editor::PieceClass(id) == "BP_Spline_C";
+        if (!center.curve && !boxSelectTouching)
+            center.projected = Editor::ScreenPosition(id, center.x, center.y);
+        center.measured = center.curve || !boxSelectTouching;
+    }
+    // Center mode cannot match an off-box center. Avoid measuring full
+    // mesh bounds or checking visibility for those pieces.
+    if (!boxSelectTouching && !center.curve &&
+        (!center.projected || center.x < boxSelectLeft || center.x > boxSelectRight ||
+         center.y < boxSelectTop || center.y > boxSelectBottom)) return false;
+    bool useBounds = boxSelectTouching || visibleOnly || center.curve;
     float x, y;
     bool onScreen;
     BoxPieceBounds@ bounds;
@@ -333,7 +390,11 @@ bool IsInBoxSelect(uint index)
         onScreen = bounds.centerOnScreen;
     }
     else
-        onScreen = Editor::ScreenPosition(id, x, y);
+    {
+        x = center.x;
+        y = center.y;
+        onScreen = center.projected;
+    }
 
     bool inside = onScreen && x >= boxSelectLeft && x <= boxSelectRight &&
                   y >= boxSelectTop && y <= boxSelectBottom;
@@ -369,15 +430,15 @@ void ClearBoxSelectPreview()
 void PreviewBoxSelect()
 {
     // Limit viewport and outline calls per frame, even on a large map.
-    uint budget = (pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0) ? 8 : (boxSelectTouching ? 24 : 96);
+    uint budget = boxSelectTouching ? 24 : 96;
     double until = Host::Time() + .004;
     while (budget-- != 0 && boxPreviewRemaining != 0 && Host::Time() < until)
     {
         uint index = boxPreviewIndex;
-        boxPreviewIndex = (boxPreviewIndex + 1) % boxSelectPieces.length();
-        boxPreviewRemaining--;
         int id = boxSelectPieces[index];
         bool matches = IsInBoxSelect(index);
+        boxPreviewIndex = (boxPreviewIndex + 1) % boxSelectPieces.length();
+        boxPreviewRemaining--;
         if (matches == boxSelectPreview[index]) continue;
         boxSelectPreview[index] = matches;
         if (matches) boxPreviewCount++;
@@ -570,7 +631,7 @@ void CommitBoxSelection()
 
 void ScanBoxSelect()
 {
-    uint budget = (pieceBoxMode == freePieceBox && boxSelectVisibility.selected != 0) ? 12 : (boxSelectTouching ? 48 : 160);
+    uint budget = boxSelectTouching ? 48 : 160;
     uint end = boxSelectScanIndex + budget;
     double until = Host::Time() + .004;
     for (; boxSelectScanIndex < end && boxSelectScanIndex < boxSelectPieces.length() && Host::Time() < until; boxSelectScanIndex++)
@@ -609,9 +670,8 @@ void UpdateBoxSelectDrag(bool editing)
     }
     float x, y;
     bool inside = Input::MousePosition(x, y);
-    if (!boxSelectDragging)
+    if (!boxSelectDragging && !boxSelectStarting && held && inside)
     {
-        if (!held || !inside) return;
         double eyeX, eyeY, eyeZ;
         if (pieceBoxMode == freePieceBox && boxSelectDepth.selected != 0 &&
             !ReadBoxViewRay(eyeX, eyeY, eyeZ, boxSelectViewDX, boxSelectViewDY, boxSelectViewDZ))
@@ -619,20 +679,36 @@ void UpdateBoxSelectDrag(bool editing)
             EndBoxSelect("The view depth filter needs an active editor camera.");
             return;
         }
-        boxSelectDragging = true;
         boxSelectStartX = x;
         boxSelectStartY = y;
-        boxSelectEndX = x;
-        boxSelectEndY = y;
+        boxSelectStarting = true;
+    }
+    if (boxSelectLoading)
+    {
+        // Keep the native result even if the host cuts this update after
+        // returning it. Resume on the next frame with the original drag origin.
+        if (boxSelectAvailablePieces is null) @boxSelectAvailablePieces = Editor::Pieces();
+        boxSelectPieces = boxSelectAvailablePieces;
+        boxSelectLoading = false;
+        @boxSelectAvailablePieces = null;
+        boxSelectOverlayText.text = "Drag to select. Right-click to cancel.";
+    }
+    if (!boxSelectStarting) return;
+    if (!boxSelectDragging)
+    {
+        boxSelectEndX = boxSelectStartX;
+        boxSelectEndY = boxSelectStartY;
         boxSelectTouching = false;
         boxPreviewCount = 0;
         boxSelectFrame.visible = true;
-        boxSelectPieces = Editor::Pieces();
         boxSelectPreview.resize(boxSelectPieces.length());
         boxSelectBounds.resize(boxSelectPieces.length());
+        boxSelectCenters.resize(boxSelectPieces.length());
         boxPreviewIndex = 0;
         boxPreviewRemaining = boxSelectPieces.length();
+        boxSelectDragging = true;
     }
+    RefreshBoxProjectionCamera();
     if (inside)
     {
         if (x != boxSelectEndX || y != boxSelectEndY) boxPreviewRemaining = boxSelectPieces.length();

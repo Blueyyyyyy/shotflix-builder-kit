@@ -78,7 +78,6 @@ void CaptureNativeFinishClipboard()
         return;
     }
     nativeCopyKnownPieces = Editor::Pieces();
-    nativeCopyKnownPieces.sortAsc();
     nativeCopyMap = Host::MapNumber();
 }
 
@@ -92,7 +91,7 @@ bool MatchNativeMaterialPaste(const array<int> &in selected)
     for (uint i = 0; i < count; i++)
     {
         MaterialPiece pose;
-        if (ContainsBoxPiece(nativeCopyKnownPieces, selected[i]) || !ReadMaterialPiece(selected[i], pose)) return false;
+        if (nativeCopyKnownPieces.find(selected[i]) >= 0 || !ReadMaterialPiece(selected[i], pose)) return false;
         pasted.insertLast(pose);
         dx += nativeFinishClipboard[i].pose.x - pose.x;
         dy += nativeFinishClipboard[i].pose.y - pose.y;
@@ -121,7 +120,6 @@ bool MatchNativeMaterialPaste(const array<int> &in selected)
         if (finish != "" && CopiedMaterialPath(selected[i]) != finish) missing = true;
     }
     nativeCopyKnownPieces = Editor::Pieces();
-    nativeCopyKnownPieces.sortAsc();
     nativePasteUntil = 0;
     if (!missing) return false;
     nativePasteIds = selected;
