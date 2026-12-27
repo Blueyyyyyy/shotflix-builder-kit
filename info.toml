@@ -1,10 +1,11 @@
 [meta]
 name = "ShotFlix Builder Kit"
-version = "0.3.50"
+version = "0.3.51"
 author = "ShotFlix"
 description = "Build with hidden materials. Find and remove duplicates. Save private track notes. Reuse builds across maps."
 min_host = "0.40.1"
 icon = "icon.png"
 
 [script]
+timeout = 125
 files = ["main.as", "paint.as", "inspector.as", "notes.as", "materials.as", "replace.as", "prefab-library.as", "about.as", "box-select.as", "box-select-view.as", "box-select-bounds.as", "track-seams.as", "track-catalog-joints.as", "track-tools.as", "native-copy.as"]

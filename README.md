@@ -116,6 +116,12 @@ For other bugs, tag me there with the tab you were using, the steps that reprodu
 
 ## Updates
 
+### 0.3.51
+
+- Fixed Ctrl+C and Ctrl+V for grouped prefabs on local maps. Ballest can reset finishes during paste, including the gold doorknob on the Shire house. The plugin verifies the copied layout and saved finishes before replacing a faulty paste.
+- Tested two consecutive pastes of a rotated, non-uniformly scaled 56-piece house. Both copies kept the original finishes and stayed separate.
+- The group paste check supports up to 100 pieces. The script timeout is now 125 ms.
+
 ### 0.3.50
 
 - **Box Select.** Large maps prepare their piece list when the tool opens. Dragging measures candidates in small batches and reuses projected positions while the camera stays still.

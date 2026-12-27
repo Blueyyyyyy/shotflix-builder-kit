@@ -42,6 +42,8 @@ string CopiedMaterialPath(int id)
 {
     string name = Editor::GetMaterial(id, 0);
     string path = CatalogPathForName(name);
+    if (name == "M_Glass" && Editor::PieceClass(id) == "MP_FlatGlassPlane_C")
+        path = "/Game/Art/Materials/Masters/M_Glass.M_Glass";
     if (path == "") return "";
     // Builder Kit catalog finishes cover the piece's material slots together.
     for (int slot = 1; slot < 64; slot++)
@@ -121,6 +123,7 @@ bool MatchNativeMaterialPaste(const array<int> &in selected)
     }
     nativeCopyKnownPieces = Editor::Pieces();
     nativePasteUntil = 0;
+
     if (!missing) return false;
     nativePasteIds = selected;
     nativePasteFinishes = paths;
@@ -136,6 +139,8 @@ bool NativeCopyOrPasteAllowed()
 
 void ObserveNativeMaterialPaste(bool editing)
 {
+    ObserveGroupPaste(CanChangeMaterials(editing) && !looseReplacementActive);
+    if (!pasteSource.isEmpty() && pasteMap == Host::MapNumber()) return;
     if (!CanChangeMaterials(editing))
     {
         nativePasteUntil = 0;
@@ -269,4 +274,210 @@ string CompactMaterialJson(const string &in json)
         else if (ch == 34) quoted = !quoted;
     }
     return clean;
+}
+
+array<int> pasteSource, beforePaste;
+array<MaterialPiece> pastePoses;
+int pasteMap = -1;
+double pasteUntil, pasteOffset;
+
+string pasteSnapshot, pasteFile;
+array<int> pasteOriginal, pasteReplacement;
+int pastePhase;
+double pasteShift;
+
+void FinishPasteRepair(bool success)
+{
+    if (!success && !pasteReplacement.isEmpty()) DeleteMaterialPieces(pasteReplacement);
+    if (!success) Editor::Select(pasteOriginal);
+    FinishTemporaryPrefab(pasteFile, "");
+    pastePhase = 0;
+    pasteReplacement.resize(0);
+}
+
+void UpdatePasteRepair()
+{
+    string reply;
+    if ((pastePhase <= 2 && !SamePieceSelection(pasteOriginal, Editor::Selection())) ||
+        (pastePhase >= 3 && !SamePieceSelection(pasteReplacement, Editor::Selection())))
+    {
+        if (!pasteReplacement.isEmpty()) DeleteMaterialPieces(pasteReplacement);
+        FinishPasteRepair(true);
+        return;
+    }
+    if (pastePhase == 1)
+    {
+        string pasted = ReadPlacedSnapshot(pasteFile, pasteOriginal.length());
+        if (pasted == "" || SameMaterialItemStates(pasteSnapshot, pasted))
+        {
+            if (pasted != "" && Editor::MoveSelection(0, pasteShift, 0)) pasteOffset = pasteShift;
+            FinishPasteRepair(true);
+            return;
+        }
+        if (Prefabs::Write(pasteFile, pasteSnapshot) != "")
+        {
+            FinishPasteRepair(false);
+            return;
+        }
+        pastePhase = 2;
+        return;
+    }
+    if (pastePhase == 2)
+    {
+        pasteReplacement = Prefabs::Spawn(pasteFile, reply);
+        if (pasteReplacement.length() != pasteOriginal.length())
+        {
+            FinishPasteRepair(false);
+            return;
+        }
+        pastePhase = 3;
+        return;
+    }
+    if (pastePhase == 3)
+    {
+        array<MaterialPiece> poses;
+        if (!ReadPrefabCopyPoses(pasteReplacement, poses))
+        {
+            FinishPasteRepair(false);
+            return;
+        }
+        double dx = 0, dy = 0, dz = 0;
+        for (uint i = 0; i < poses.length(); i++)
+        {
+            dx += pastePoses[i].x - poses[i].x;
+            dy += pastePoses[i].y - poses[i].y;
+            dz += pastePoses[i].z - poses[i].z;
+        }
+        double count = poses.length();
+        if (!Editor::MoveSelection(dx / count, dy / count + pasteShift, dz / count))
+        {
+            FinishPasteRepair(false);
+            return;
+        }
+        pastePhase = 4;
+        return;
+    }
+    array<MaterialPiece> aligned;
+    if (!ReadPrefabCopyPoses(pasteReplacement, aligned) ||
+        !SameMaterialLayout(pastePoses, aligned, 0, -pasteShift, 0) ||
+        !SameMaterialItemStates(pasteSnapshot, ReadPlacedSnapshot(pasteFile, aligned.length())))
+    {
+        FinishPasteRepair(false);
+        return;
+    }
+    DeleteMaterialPieces(pasteOriginal);
+    Editor::Select(pasteReplacement);
+    pasteOffset = pasteShift;
+    FinishPasteRepair(true);
+}
+
+void ObserveGroupPaste(bool editing)
+{
+    if (pastePhase != 0)
+    {
+        if (editing && pasteMap == Host::MapNumber()) UpdatePasteRepair();
+        else
+        {
+            if (pasteMap == Host::MapNumber() && Editor::IsOpen() && !pasteReplacement.isEmpty())
+                DeleteMaterialPieces(pasteReplacement);
+            FinishTemporaryPrefab(pasteFile, "");
+            pastePhase = 0;
+            pasteReplacement.resize(0);
+        }
+        return;
+    }
+    if (!editing || Plugins::ManagerShown() || Editor::Typing() || (kitOpen && kit.hovered))
+    {
+        pasteUntil = 0;
+        if (!editing) pasteSource.resize(0);
+        return;
+    }
+    bool ctrl = Input::Down(Input::Key(17)) && !Input::Down(Input::Key(16)) && !Input::Down(Input::Key(18));
+    if (ctrl && Input::Pressed(Input::Key(67)))
+    {
+        pasteSnapshot = "";
+        pasteUntil = pasteOffset = 0;
+        pasteSource = Editor::Selection();
+        pasteMap = Host::MapNumber();
+        if (pasteSource.length() < 2 || pasteSource.length() > 100 || Editor::SelectionGroupName() == "")
+            pasteSource.resize(0);
+        pastePoses.resize(pasteSource.length());
+        for (uint i = 0; i < pasteSource.length(); i++)
+            if (!ReadPiecePose(pasteSource[i], pastePoses[i]))
+            {
+                pasteSource.resize(0);
+                return;
+            }
+        if (!pasteSource.isEmpty())
+        {
+            string file = NewMaterialPrefabName(temporaryMaterialPrefix);
+            pasteSnapshot = ReadPlacedSnapshot(file, pasteSource.length());
+            FinishTemporaryPrefab(file, "");
+        }
+    }
+    if (pasteSource.isEmpty() || pasteMap != Host::MapNumber()) return;
+    if (ctrl && Input::Pressed(Input::Key(86)))
+    {
+        beforePaste = Editor::Selection();
+        pasteUntil = Host::Time() + 2.5;
+    }
+    if (pasteUntil <= Host::Time()) return;
+    // Resolve dormant actors before reading a newly pasted group.
+    Editor::Pieces();
+    array<int>@ selected = Editor::Selection();
+    if (selected.length() != pasteSource.length() || Editor::SelectionGroupName() == "") return;
+    array<MaterialPiece> copies(selected.length());
+    for (uint i = 0; i < selected.length(); i++)
+    {
+        MaterialPiece source;
+        if (beforePaste.find(selected[i]) >= 0 || beforePaste.find(selected[i]) >= 0 || pasteSource.find(selected[i]) >= 0 || !ReadPiecePose(selected[i], copies[i]) ||
+            !ReadPiecePose(pasteSource[i], source) || !SameMaterialPose(pastePoses[i], source, 0, 0, 0)) return;
+    }
+    pasteUntil = 0;
+    // A rotated, non-uniformly scaled group can drift on native paste.
+    // Confirm every member's class and proximity before repairing it.
+    array<bool> matched(copies.length());
+    for (uint i = 0; i < copies.length(); i++)
+    {
+        bool found = false;
+        for (uint j = 0; j < copies.length(); j++)
+        {
+            if (matched[j] || copies[i].kind != pastePoses[j].kind ||
+                Math::abs(copies[i].x - pastePoses[j].x) > 150 ||
+                Math::abs(copies[i].y - pastePoses[j].y) > 150 ||
+                Math::abs(copies[i].z - pastePoses[j].z) > 150) continue;
+            matched[j] = found = true;
+            break;
+        }
+        if (!found) return;
+    }
+    double left = 1e12, right = -1e12;
+    for (uint i = 0; i < selected.length(); i++)
+    {
+        BoxPieceBounds bounds(selected[i]);
+        double radius = 0;
+        for (uint axis = 0; axis < 3; axis++)
+            radius += Math::abs(bounds.worldAxes[axis * 3 + 1]) * bounds.halfSize[axis];
+        if (radius <= 0)
+        {
+            // Older pieces can lack catalog bounds.
+            bounds.y = copies[i].y;
+            double longest = Math::abs(copies[i].sx);
+            if (Math::abs(copies[i].sy) > longest) longest = Math::abs(copies[i].sy);
+            if (Math::abs(copies[i].sz) > longest) longest = Math::abs(copies[i].sz);
+            radius = 500 * longest;
+        }
+        if (bounds.y - radius < left) left = bounds.y - radius;
+        if (bounds.y + radius > right) right = bounds.y + radius;
+    }
+    double spacing = pasteOffset + right - left + 100;
+    if (pasteSnapshot == "")
+    {
+        if (Editor::MoveSelection(0, spacing, 0)) pasteOffset = spacing;
+        return;
+    }
+    pasteOriginal = selected;
+    pasteShift = spacing;
+    pasteFile = NewMaterialPrefabName(temporaryMaterialPrefix);
+    pastePhase = 1;
 }
